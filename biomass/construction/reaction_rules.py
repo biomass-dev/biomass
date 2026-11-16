@@ -848,7 +848,7 @@ class ReactionRules(ThermodynamicRestrictions):
                 counter_dimer += 1
                 self.differential_equations[i] = eq + f" + v[{line_num:d}]"
         if counter_monomer == 0:
-            self.differential_equations.append(f"dydt[V.{monomer}] = - v[{line_num:d}]")
+            self.differential_equations.append(f"dydt[V.{monomer}] = - 2 * v[{line_num:d}]")
         if counter_dimer == 0:
             self.differential_equations.append(f"dydt[V.{dimer}] = + v[{line_num:d}]")
 
