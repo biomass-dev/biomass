@@ -629,22 +629,20 @@ class Text2Model(ReactionRules):
                     if i == 0:
                         lines[line_num + 1] = (
                             3 * self.indentation
-                            + f'if condition == "{condition[0].strip(" ")}"\n'
+                            + f'if condition == "{condition[0].strip()}"\n'
                             + 4 * self.indentation
                             + f"\n{4 * self.indentation}".join(
-                                c.strip(" ") for c in condition[1].split(sep=";")
+                                c.strip() for c in condition[1].split(sep=";")
                             )
-                            + ("\n\n" if len(self.sim_conditions) == 1 else "")
                         )
                     else:
                         lines[line_num + 1] += (
-                            3 * self.indentation
-                            + f'elseif condition == "{condition[0].strip(" ")}"\n'
+                            f"\n{3 * self.indentation}"
+                            + f'elseif condition == "{condition[0].strip()}"\n'
                             + 4 * self.indentation
                             + f"\n{4 * self.indentation}".join(
-                                c.strip(" ") for c in condition[1].split(sep=";")
+                                c.strip() for c in condition[1].split(sep=";")
                             )
-                            + f"\n{3 * self.indentation}end\n"
                         )
                     # p: parameters
                     # init: initial conditions
@@ -653,6 +651,7 @@ class Text2Model(ReactionRules):
                         p=re.findall(r"p\[(.*?)\]", condition[1]),
                         init=re.findall(r"init\[(.*?)\]", condition[1]),
                     )
+                lines[line_num + 1] += f"\n{3 * self.indentation}end\n"
             elif "if sol === nothing" in line:
                 lines[line_num + 4] = ""  # initialization (default: # line_num + 4)
                 for desc in self.obs_desc:
