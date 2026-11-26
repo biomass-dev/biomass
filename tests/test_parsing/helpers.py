@@ -17,3 +17,39 @@ def rand_expr(rng: random.Random, depth: int = 4) -> ir.Expr:
         return ir.Pow(rand_expr(rng, depth - 1), rand_expr(rng, depth - 1))
     return ir.BinOp(kind, rand_expr(rng, depth - 1), rand_expr(rng, depth - 1))
 
+
+def evaluate(
+    expr: ir.Expr,
+    species: dict[str, float],
+    params: dict[str, float],
+    fluxes: dict[int, float] | None = None,
+) -> float:
+    match expr:
+        case ir.Num(value):
+            return value
+        case ir.ParamRef(_, base_name):
+            return params[base_name]
+        case ir.SpeciesRef(name):
+            return species[name]
+        case ir.FluxRef(rid):
+            if fluxes is None:
+                raise ValueError("fluxes must be provided to evaluate flux references")
+            return fluxes[rid]
+        case ir.Neg(inner):
+            return -evaluate(inner, species, params, fluxes)
+        case ir.Pow(base, exp):
+            return evaluate(base, species, params, fluxes) ** evaluate(
+                exp, species, params, fluxes
+            )
+        case ir.BinOp(op, left, right):
+            a, b = evaluate(left, species, params, fluxes), evaluate(
+                right, species, params, fluxes
+            )
+            return {
+                "+": a + b,
+                "-": a - b,
+                "*": a * b,
+                "/": a / b,
+            }[op]
+        case _:
+            raise TypeError(f"unsupported node {type(expr).__name__}")
