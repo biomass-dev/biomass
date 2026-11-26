@@ -18,6 +18,12 @@ def rand_expr(rng: random.Random, depth: int = 4) -> ir.Expr:
     return ir.BinOp(kind, rand_expr(rng, depth - 1), rand_expr(rng, depth - 1))
 
 
+def model_dirname(name: str, lang: str) -> str:
+    suffix = "_jl" if lang == "julia" else ""
+
+    return f"{name}{suffix}"
+
+
 def evaluate(
     expr: ir.Expr,
     species: dict[str, float],

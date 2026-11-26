@@ -9,8 +9,9 @@ from biomass.construction.parsing import ir
 from biomass.construction.parsing.analyzer import analyze
 from biomass.construction.parsing.parser import parse
 from biomass.construction.parsing.reaction_types import DEFAULT_REGISTRY
+from biomass.construction.parsing.render import render_model
 
-from .helpers import CUSTOM_WORD, rand_expr
+from .helpers import CUSTOM_WORD, model_dirname, rand_expr
 
 FIXTURES = Path(__file__).parent / "fixtures"
 OLD_FIXTURES = Path(__file__).parents[1] / "test_text2model" / "text_files"

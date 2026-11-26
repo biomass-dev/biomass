@@ -1,0 +1,21 @@
+# Model Summary
+
+- **Reactions**: {{ flux_lines | length }}
+- **Species**: {{ species_names | length }}
+- **Parameters**: {{ param_names | length }}
+
+## Reactions and Rate Laws
+
+|No.|Description|Reactants|Direction|Products|Enzymes|Repressors|Rate law|
+|---|-----------|---------|:-------:|--------|-------|----------|--------|
+{% for rule in reaction_rules %}
+|{{ loop.index }}|{{ rule }}|{{ reactants[loop.index0] }}|{{ direction[loop.index0] }}|{{ products[loop.index0] }}|{{ enzymes[loop.index0] }}|{{ repressors[loop.index0] }}|${{ flux_lines[loop.index0] }}$|
+{% endfor %}
+
+## Differential Equations
+
+|No.|Species|Differential equations|
+|---|-------|----------------------|
+{% for species in species_names %}
+|{{ loop.index }}|{{ species }}|${{ diffeq_lines[loop.index0] }}$|
+{% endfor %}
