@@ -56,8 +56,9 @@ Prepare a text file describing the model
 
 
 .. note::
-    For further details about setting up a biomass model from text please refer to the corresponding `biomass <https://biomass-core.readthedocs.io
-    /en/latest/tutorial/cfos.html>`_ and `pasmopy <https://pasmopy.readthedocs.io/en/latest/model_development.html>`_ tutorials.
+    For further details about setting up a biomass model from text please refer
+    to the :doc:`/tutorial/dsl` (the text format) and the :doc:`/tutorial/cfos`
+    tutorial.
 
 Import the model
 ----------------
@@ -68,6 +69,9 @@ Import the model
     model = Text2Model('name_of_your_txt_file.txt')
     
     model.convert()
+
+.. note::
+    The example above uses the ``match`` engine (the default). This model text can also be converted with the new parsing pipeline: ``model.convert(engine="parse")``. See the :doc:`/tutorial/dsl` ("Choosing an engine") for the differences between the two engines.
 
 Graph generation and static image
 ---------------------------------
