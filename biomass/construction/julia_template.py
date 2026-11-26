@@ -120,7 +120,6 @@ function solveode(
     t::Vector{Float64},
     p::Vector{Float64})::Union{ODESolution{},Nothing}
     local sol::ODESolution{}, is_successful::Bool
-    prob = ODEProblem(f, u0, (t[1], t[end]), p)
     try
         prob = ODEProblem(f, u0, (t[1], t[end]), p)
         sol = solve(
