@@ -86,7 +86,6 @@ class FallbackTable(SphinxDirective):
             direction = "\\leftrightarrow" if rxn.reversible else "\\rightarrow"
             products = ", ".join(rxn.products)
             enzymes = ", ".join(rxn.enzymes)
-            repressors = ", ".join(rxn.repressors)
 
             rate_law = rf".. math:: {rate_law}"
             lines += [
