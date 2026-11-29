@@ -4,11 +4,11 @@ from docutils import nodes
 from docutils.statemachine import StringList
 from sphinx.util.docutils import SphinxDirective
 from sphinx.util.nodes import nested_parse_with_titles
+from tests.test_parsing.verb_cases import VERBS
 
 from biomass.construction.parsing import analyze, parse
 from biomass.construction.parsing.printing import LATEX_ALGEBRA, print_expr
 from biomass.construction.parsing.reaction_types import DEFAULT_REGISTRY
-from tests.test_parsing.verb_cases import VERBS
 
 
 def lit(s: str) -> str:
@@ -87,7 +87,6 @@ class FallbackTable(SphinxDirective):
             products = ", ".join(rxn.products)
             enzymes = ", ".join(rxn.enzymes)
             repressors = ", ".join(rxn.repressors)
-
 
             rate_law = rf".. math:: {rate_law}"
             lines += [
