@@ -5,6 +5,7 @@ import sys
 import warnings
 from dataclasses import dataclass
 from math import isfinite
+from tempfile import mkdtemp
 from typing import Callable, List, Union
 
 import numpy as np
@@ -197,8 +198,7 @@ class InitialPopulation(object):
     def __post_init__(self) -> None:
         self.n_gene = len(self.model.problem.bounds)
         self.n_population = self.popsize * self.n_gene
-        self.initpop_path = os.path.join(self.model.path, "_initpop")
-        os.makedirs(self.initpop_path, exist_ok=True)
+        self.initpop_path = mkdtemp(prefix="_initpop_", dir=self.model.path)
 
     def _set_gene_vector(self, pop_id: int) -> None:
         obj_val = np.inf
