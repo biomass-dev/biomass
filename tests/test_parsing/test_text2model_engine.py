@@ -1,0 +1,199 @@
+import importlib
+import re
+import shutil
+import sys
+
+import pytest
+
+from biomass.construction import Text2Model
+from biomass.construction.parsing.parser import ParseError
+from biomass.construction.parsing.reaction_types import DEFAULT_REGISTRY
+
+from .helpers import CUSTOM_WORD
+
+
+@pytest.fixture
+def _import_ode(workdir, monkeypatch):
+    def _purge():
+        for name in [m for m in sys.modules if m == "model" or m.startswith("model.")]:
+            del sys.modules[name]
+
+    def _import():
+        monkeypatch.syspath_prepend(str(workdir))
+        _purge()
+        return importlib.import_module("model.ode")
+
+    yield _import
+    _purge()
+
+
+def _dydt_by_name(ode_module) -> dict[str, float]:
+    return dict(
+        zip(
+            ode_module.V.NAMES,
+            ode_module.DifferentialEquation({}).diffeq(
+                0, ode_module.initial_values(), *ode_module.param_values()
+            ),
+        )
+    )
+
+
+def _printed_routes(output):
+    return {
+        frozenset(line.split(", ")) for line in re.findall(r"^\{([^{}]+)\}$", output, re.MULTILINE)
+    }
+
+
+class TestEngineSelection:
+    def test_default_engine_is_match(self, workdir):
+        Text2Model("model.txt").convert()
+        ode = (workdir / "model" / "ode.py").read_text()
+        # previous formatting: unary minus with space
+        assert "dydt[V.A] = - v[1]" in ode
+
+    def test_parser_engine(self, workdir):
+        Text2Model("model.txt").convert(engine="parse")
+        ode = (workdir / "model" / "ode.py").read_text()
+        assert "dydt[V.A] = -v[1]" in ode
+        assert "x[C.kf1] = 2.0" in ode
+        assert (workdir / "model" / "search_param.py").is_file()
+
+    def test_engines_agree_numerically(self, workdir, _import_ode):
+        # the same text through both engines (sequentially into the same
+        # directory) must produce equivalent models
+        Text2Model("model.txt").convert()
+        match_dydt = _dydt_by_name(_import_ode())
+        Text2Model("model.txt").convert(engine="parse", overwrite=True)
+        parser_dydt = _dydt_by_name(_import_ode())
+        for name, value in match_dydt.items():
+            assert parser_dydt[name] == pytest.approx(value, rel=1e-9, abs=1e-12)
+        # the shared flux line format appears in both outputs
+        flux_line = "x[C.kf1] * y[V.A] * y[V.B] - x[C.kr1] * y[V.AB]"
+        assert flux_line in (workdir / "model" / "reaction_network.py").read_text()
+
+    def test_engine_validation(self, workdir):
+        with pytest.raises(ValueError, match="engine must be either"):
+            Text2Model("model.txt").convert(engine="other")
+
+    def test_show_restrictions_both_engines(self, workdir, capsys):
+        # show_restrictions works with both engines
+        Text2Model("model.txt").convert(engine="parse", show_restrictions=True)
+        out = capsys.readouterr().out
+        assert "No cyclic reaction routes." in out
+
+        Text2Model("model.txt").convert(show_restrictions=True, overwrite=True)
+        out = capsys.readouterr().out
+        assert "No cyclic reaction routes." in out
+
+    def test_show_restrictions_prints_routes(self, workdir, fixtures_dir, capsys):
+        # a model with cyclic pathways: the parser engine prints the
+        # restrictions (via the bridge). The existing algorithm iterates over a
+        # set of components, so the exact number of routes is not deterministic;
+        # we assert that all unique routes are present in the output.
+        expected_routes = {
+            frozenset(route)
+            for route in [
+                {"10", "11", "12", "9"},
+                {"12", "17", "19", "24"},
+                {"12", "21", "22", "23"},
+                {"15", "17", "18", "21"},
+                {"15", "20", "23", "24"},
+                {"18", "19", "20", "22"},
+            ]
+        }
+
+        shutil.copy(fixtures_dir / "Kholodenko1999_2.txt", workdir / "model.txt")
+        Text2Model("model.txt").convert(engine="parse", show_restrictions=True)
+        out = capsys.readouterr().out
+        assert "Thermodynamic restrictions" in out
+        assert _printed_routes(out) == expected_routes
+
+        capsys.readouterr()
+        Text2Model("model.txt").convert(show_restrictions=True, overwrite=True)
+        out = capsys.readouterr().out
+        assert "Thermodynamic restrictions" in out
+        assert _printed_routes(out) == expected_routes
+
+    def test_model_info_printing(self, workdir, capsys):
+        Text2Model("model.txt").convert(engine="parse")
+        out = capsys.readouterr().out
+        assert "1 reactions" in out
+        assert "3 species" in out
+        assert "2 parameters" in out
+
+
+class TestEngineJulia:
+    def test_parser_engine_julia_layout(self, workdir):
+        Text2Model("model.txt", lang="julia").convert(engine="parse")
+        jl_dir = workdir / "model_jl"
+        for name in (
+            "ode.jl",
+            "observable.jl",
+            "simulation.jl",
+            "search_param.jl",
+            "experimental_data.jl",
+            "problem.jl",
+            "name2idx/parameters.jl",
+            "name2idx/species.jl",
+        ):
+            assert (jl_dir / name).is_file(), f"missing {name}"
+        assert not (jl_dir / "ode.py").exists()
+
+    def test_julia_flux_lines_match(self, workdir):
+        Text2Model("model.txt", lang="julia").convert()
+        match_ode = (workdir / "model_jl" / "ode.jl").read_text()
+        Text2Model("model.txt", lang="julia").convert(engine="parse", overwrite=True)
+        parser_ode = (workdir / "model_jl" / "ode.jl").read_text()
+        flux_line = "v[1] = p[C.kf1] * u[V.A] * u[V.B] - p[C.kr1] * u[V.AB]"
+        assert flux_line in match_ode
+        assert flux_line in parser_ode
+
+
+class TestRegisterWordBridge:
+    def test_register_word_feeds_parser_engine(
+        self, workdir, fixtures_dir, restore_default_registry
+    ):
+        # the same API call also registers on the parsing
+        # registry, so convert(engine="parse") understands the word
+        shutil.copy(fixtures_dir / "michaelis_menten.txt", workdir / "model.txt")
+        model = Text2Model("model.txt")
+        model.register_word({"dissociate": [CUSTOM_WORD]})
+        model.convert(engine="parse")
+        fluxes = (workdir / "model" / "reaction_network.py").read_text()
+        # line 2: ES releases <--> E and P (mass action)
+        assert "v[2] = x[C.kf2] * y[V.ES] - x[C.kr2] * y[V.E] * y[V.P]" in fluxes
+
+    def test_register_word_is_idempotent(self, workdir, restore_default_registry):
+        model = Text2Model("model.txt")
+        model.register_word({"dissociate": [CUSTOM_WORD]})
+        Text2Model("model.txt").register_word({"dissociate": [CUSTOM_WORD]})
+        model.convert(engine="parse")
+        assert (workdir / "model" / "ode.py").is_file()
+
+    def test_match_only_rule_does_not_break_bridge(self, workdir):
+        model = Text2Model("model.txt")
+        model.register_word({"_bind_and_dissociate": ["my_custom_word"]})
+        model.convert(engine="parse")
+        assert (workdir / "model" / "ode.py").is_file()
+
+
+class TestSynDirectiveEndToEnd:
+    def test_syn_directive_makes_text_self_contained(self, write_model):
+        text = "@syn releases: dissociate\nES releases <--> E and P\n"
+        workdir = write_model(text)
+        Text2Model("model.txt").convert(engine="parse")
+        fluxes = (workdir / "model" / "reaction_network.py").read_text()
+        assert "v[1] = x[C.kf2] * y[V.ES] - x[C.kr2] * y[V.E] * y[V.P]" in fluxes
+        assert CUSTOM_WORD not in DEFAULT_REGISTRY
+
+
+class TestDialectGaps:
+    def test_old_dialect_file_raises_parse_error(self, workdir, old_fixtures_dir):
+        # verb forms ("RPLP is dissociated into RP and PLCgP") are not in
+        # the parser grammar
+        shutil.copy(old_fixtures_dir / "Kholodenko1999.txt", workdir / "model.txt")
+        with pytest.raises(ParseError, match="Line 7"):
+            Text2Model("model.txt").convert(engine="parse")
+
+        Text2Model("model.txt").convert(overwrite=True)
+        assert (workdir / "model" / "ode.py").is_file()

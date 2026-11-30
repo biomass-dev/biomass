@@ -15,6 +15,7 @@ mathematical model. It was originally developed in the `pasmopy project <https:/
 .. toctree::
    :maxdepth: 3
    
+   parsing
    thermodynamic_restrictions
    reaction_rules
    text2model

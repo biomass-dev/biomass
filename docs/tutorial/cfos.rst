@@ -37,13 +37,14 @@ Name                    Content
 ======================= ========================================================================================================
 
 .. note::
-    `Text2Model <https://pasmopy.readthedocs.io/en/latest/model_development.html>`_ allows you to build a BioMASS model from text :cite:p:`imoto2022text`.
+    :class:`~biomass.construction.text2model.Text2Model` allows you to build a BioMASS model from text :cite:p:`imoto2022text`.
     You simply describe biochemical reactions and the molecular mechanisms extracted from text are converted into an executable model.
+    The text format is documented in :doc:`/tutorial/dsl`; the parsing pipeline is documented in :doc:`/api/parsing`.
 
 Prepare a text file describing the biochemical reactions
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-By comparing the reaction scheme (`Fig.1E <https://ars.els-cdn.com/content/image/1-s2.0-S0092867410003739-gr1_lrg.jpg>`_) and the description below, you can learn how to build computational models via `Text2Model <https://pasmopy.readthedocs.io/en/latest/model_development.html>`_.
+By comparing the reaction scheme (`Fig.1E <https://ars.els-cdn.com/content/image/1-s2.0-S0092867410003739-gr1_lrg.jpg>`_) and the description below, you can learn how to build computational models via :class:`~biomass.construction.text2model.Text2Model` (see the :doc:`/tutorial/dsl`).
 
 .. code-block::
     :linenos:
@@ -130,7 +131,7 @@ By comparing the reaction scheme (`Fig.1E <https://ars.els-cdn.com/content/image
     @sim condition HRG: p[Ligand] = 2
 
 * You can download this text file from `here <https://github.com/biomass-dev/biomass/blob/master/tests/test_text2model/text_files/fos_model.txt>`_.
-* For more details about available reaction rules, please see `ReactionRules <https://biomass-core.readthedocs.io/en/latest/api/reaction_rules.html>`_.
+* For more details about the text format and the available reaction verbs, please see the :doc:`/tutorial/dsl` and the :doc:`/api/parsing`.
 
 **Text-to-model conversion:**
 
@@ -144,6 +145,10 @@ By comparing the reaction scheme (`Fig.1E <https://ars.els-cdn.com/content/image
     63 reactions
     36 species
     110 parameters
+
+.. note::
+    The example above uses the ``match`` engine (the default). BioMASS also provides a new parsing pipeline (``description.convert(engine="parse")``);
+    it reads a slightly different dialect of the text format (see :doc:`/tutorial/dsl`, ":ref:`choosing-an-engine`"). The c-Fos text above uses a few legacy-only verb forms (e.g. ``is translated into``); those lines must be modified to parse correctly with the new engine.
 
 You can also export model reactions as markdown files by running the following code:
 
@@ -619,6 +624,8 @@ Visualization of simulation results
 .. image:: https://raw.githubusercontent.com/biomass-dev/biomass/master/docs/_static/img/simulation_average.png
 
 Points (blue diamonds, EGF; red squares, HRG) denote experimental data, solid lines denote simulations.
+
+.. _sensitivity-analysis:
 
 Sensitivity analysis
 --------------------
