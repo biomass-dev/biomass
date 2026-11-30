@@ -33,14 +33,15 @@ classifiers = [
 ]
 requires-python = ">=3.10"
 dependencies = [
+    "jinja2>=3.1.6",
     "matplotlib>=3.0",
     "numba>=0.56",
     "numpy>=1.17",
     "pandas>=0.24",
     "scipy>=1.6",
     "seaborn>=0.11.2",
-    "tqdm>=4.50.2",
     "setuptools; python_version >= '3.12'",
+    "tqdm>=4.50.2",
 ]
 dynamic = ["version"]
 
@@ -62,6 +63,7 @@ graph = [
     "pygraphviz>=1.9",
     "pyvis>=0.2.1,<0.3",
 ]
+sbml = ["python-libsbml>=5.19.5"]
 
 [project.urls]
 repository = "https://github.com/biomass-dev/biomass"

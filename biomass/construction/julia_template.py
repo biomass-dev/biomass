@@ -110,7 +110,6 @@ function solveode(
     t::Vector{Float64},
     p::Vector{Float64})::Union{ODESolution{},Nothing}
     local sol::ODESolution{}, is_successful::Bool
-    prob = ODEProblem(f, u0, (t[1], t[end]), p)
     try
         prob = ODEProblem(f, u0, (t[1], t[end]), p)
         sol = solve(
@@ -369,21 +368,21 @@ function convert_scale(
         search_idx::Tuple{Array{Int64,1},Array{Int64,1}})::Matrix{Float64}
     for i = 1:size(search_rgn, 2)
         if minimum(search_rgn[:,i]) < 0.0
-            msg = "search_rgn[lower_bound,upper_bound] must be positive.\n"
+            msg = "search_rgn[lower_bound,upper_bound] must be positive.\\n"
             if i <= C.NUM
                 error(@sprintf("`C.%s` ", C.NAMES[i]) * msg)
             else
                 error(@sprintf("`V.%s` ", V.NAMES[i - C.NUM]) * msg)
             end
         elseif minimum(search_rgn[:,i]) == 0.0 && maximum(search_rgn[:,i]) != 0.0
-            msg = "lower_bound must be larger than 0.\n"
+            msg = "lower_bound must be larger than 0.\\n"
             if i <= C.NUM
                 error(@sprintf("`C.%s` ", C.NAMES[i]) * msg)
             else
                 error(@sprintf("`V.%s` ", V.NAMES[i - C.NUM]) * msg)
             end
         elseif search_rgn[2,i] - search_rgn[1,i] < 0.0
-            msg = "lower_bound must be smaller than upper_bound.\n"
+            msg = "lower_bound must be smaller than upper_bound.\\n"
             if i <= C.NUM
                 error(@sprintf("`C.%s` ", C.NAMES[i]) * msg)
             else

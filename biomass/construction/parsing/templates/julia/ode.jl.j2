@@ -1,0 +1,34 @@
+function diffeq!(du, u, p, t)
+    v = Dict{Int64,Float64}()
+{% for line in flux_lines %}
+    {{ line }}
+{% endfor %}
+
+    for i in 1:V.NUM
+        @inbounds du[i] = 0.0
+    end
+{% for line in diffeq_lines %}
+    {{ line }}
+{% endfor %}
+
+end
+
+
+function param_values()::Vector{Float64}
+    p::Vector{Float64} = ones(C.NUM)
+{% for line in param_lines %}
+    {{ line }}
+{% endfor %}
+
+    return p
+end
+
+
+function initial_values()::Vector{Float64}
+    u0::Vector{Float64} = zeros(V.NUM)
+{% for line in initial_lines %}
+    {{ line }}
+{% endfor %}
+
+    return u0
+end

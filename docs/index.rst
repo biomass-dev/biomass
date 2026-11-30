@@ -18,6 +18,7 @@ https://doi.org/10.1093/bioadv/vbae042
    about
    installation
    tutorial/index
+   builtin_reactions
    models
    api/index
    references
