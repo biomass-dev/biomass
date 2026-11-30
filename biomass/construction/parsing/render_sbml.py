@@ -177,6 +177,37 @@ def _apply_condition(m, model, condition, sids, to_ast):
 
 
 def emit_sbml(model: ir.Model, model_id: str = "model", condition: str | None = None) -> str:
+    """Convert an analyzed model into SBML.
+
+    Warnings
+    --------
+    This function is still considered experimental and may change in future releases.
+    It requires the optional dependency ``python-libsbml`` to be installed::
+
+        pip install "biomass[sbml]"
+
+
+    Parameters
+    ----------
+    model : ir.Model
+        The analyzed model to convert to SBML.
+    model_id : str, optional
+        The identifier for the SBML model. Defaults to "model".
+    condition : str, optional
+        The name of the simulation condition to apply. If provided, the initial
+        assignments for species and parameters will be set according to this condition.
+
+    Returns
+    -------
+    str
+        A string representation of the generated SBML Level 3 Version 2 document.
+
+    Raises
+    ------
+    ValueError
+        If the generated SBML document is invalid or if the specified condition
+        is not found in the model's simulation conditions.
+    """
     doc = libsbml.SBMLDocument(3, 2)
     m = doc.createModel()
     m.setId(re.sub(r"\W", "_", model_id))

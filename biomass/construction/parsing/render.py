@@ -318,6 +318,14 @@ def render_model(model: ir.Model, dest: str, lang: str = "python") -> None:
     ------
     ValueError
         If ``lang`` is not supported.
+
+    Warnings
+    --------
+    The SBML rendering (``lang="sbml"``) is an experimental feature and may change in
+    future releases. It requires the ``python-libsbml`` package to be installed, which
+    is not a default dependency. To install it, run::
+
+        pip install "biomass[sbml]"
     """
     supported = {*TARGETS, "sbml"}
     if lang not in supported:

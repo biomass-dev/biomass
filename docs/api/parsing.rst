@@ -91,6 +91,3 @@ Rendering
 ---------
 
 .. autofunction:: biomass.construction.parsing.render_model
-
-.. note::
-   SBML export (``lang="sbml"``) requires the optional ``libsbml`` package (``pip install python-libsbml``); it is not a default dependency.
