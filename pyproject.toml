@@ -6,13 +6,9 @@ build-backend = "setuptools.build_meta"
 name = "biomass"
 description = "A Python Framework for Modeling and Analysis of Signaling Systems"
 readme = "README.md"
-license = {text = "Apache-2.0"}
-authors = [
-    {name = "Hiroaki Imoto"},
-]
-maintainers = [
-    {name = "Hiroaki Imoto", email = "hiroaki.imoto@ucd.ie"},
-]
+license = { text = "Apache-2.0" }
+authors = [{ name = "Hiroaki Imoto" }]
+maintainers = [{ name = "Hiroaki Imoto", email = "hiroaki.imoto1@ucd.ie" }]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Science/Research",
@@ -21,10 +17,10 @@ classifiers = [
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Scientific/Engineering",
     "Topic :: Scientific/Engineering :: Bio-Informatics",
     "Topic :: Software Development",
@@ -46,13 +42,7 @@ dependencies = [
 dynamic = ["version"]
 
 [project.optional-dependencies]
-dev = [
-    "black",
-    "flake8",
-    "isort",
-    "pre-commit",
-    "pytest",
-]
+dev = ["black", "flake8", "isort", "pre-commit", "pytest"]
 docs = [
     "sphinx",
     "sphinx_rtd_theme>=1.2.0",
@@ -74,7 +64,7 @@ bugtracker = "https://github.com/biomass-dev/biomass/issues"
 exclude = ["docs", "tests"]
 
 [tool.setuptools.dynamic]
-version = {attr = "biomass.version.__version__"}
+version = { attr = "biomass.version.__version__" }
 
 [tool.black]
 line-length = 99
