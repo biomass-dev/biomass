@@ -165,10 +165,11 @@ def convert_scale(
                 idx_search,
                 "lower_bound must be smaller than upper_bound.",
             )
-    difference = list(
-        set(np.where(np.any(region != 0.0, axis=0))[0])
-        ^ set(np.append(estimated_params, [len(parameters) + idx for idx in estimated_initials]))
+    search_indices = np.array(
+        [*estimated_params, *(len(parameters) + idx for idx in estimated_initials)],
+        dtype=int,
     )
+    difference = list(set(np.where(np.any(region != 0.0, axis=0))[0]) ^ set(search_indices))
     if len(difference) > 0:
         for idx_diff in difference:
             _raise_value_error(
@@ -178,6 +179,6 @@ def convert_scale(
                 "should be set in both search_idx and search_rgn.",
             )
 
-    search_rgn = region[:, np.any(region != 0.0, axis=0)]
+    search_rgn = region[:, search_indices]
 
     return np.log10(search_rgn)
