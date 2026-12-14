@@ -11,16 +11,16 @@ Text file (``michaelis_menten.txt``):
 
 .. code-block::
     :linenos:
-    
+
     E + S ⇄ ES | kf=0.003, kr=0.001 | E=100, S=50
     ES → E + P | kf=0.002
-    
+
     @obs Substrate: u[S]
     @obs E_free: u[E]
     @obs E_total: u[E] + u[ES]
     @obs Product: u[P]
     @obs Complex: u[ES]
-    
+
     @sim tspan: [0, 100]
 
 Text-to-model conversion:
@@ -38,12 +38,12 @@ Text-to-model conversion:
 
   >>> model = create_model("michaelis_menten")
   >>> run_simulation(model)
-    
+
 Output:
 
-.. image:: https://raw.githubusercontent.com/pasmopy/pasmopy/master/docs/_static/img/michaelis_menten_sim.png
+.. image:: _static/img/michaelis_menten_sim.png
 
-For an advanced model, see `a mechanistic model of the c-Fos expression network dynamics <https://biomass-core.readthedocs.io/en/latest/tutorial/cfos.html>`_.
+For an advanced model, see :doc:`a mechanistic model of the c-Fos expression network dynamics </tutorial/cfos>`.
 
 License
 -------
