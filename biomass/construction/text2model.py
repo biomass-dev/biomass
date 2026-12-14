@@ -749,7 +749,7 @@ class Text2Model(ReactionRules):
 
         Examples
         --------
-        >>> from pasmopy import Text2Model
+        >>> from biomass import Text2Model
         >>> Text2Model("Kholodenko1999.txt").convert()
         >>> Text2Model("Kholodenko1999_2.txt").convert(engine="parse")
 
@@ -833,7 +833,7 @@ class Text2Model(ReactionRules):
 
         Examples
         --------
-        >>> from pasmopy import Text2Model
+        >>> from biomass import Text2Model
         >>> Text2Model("Kholodenko1999.txt").to_markdown(25)
 
         """
@@ -949,7 +949,7 @@ class Text2Model(ReactionRules):
 
         Examples
         --------
-        >>> from pasmopy import Text2Model
+        >>> from biomass import Text2Model
         >>> mm_kinetics = Text2Model("michaelis_menten.txt")
         >>> mm_kinetics.register_word({"dissociate": ["releases"]})
         >>> mm_kinetics.convert()
