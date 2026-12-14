@@ -4,7 +4,7 @@ import shutil
 from biomass import Text2Model
 
 file_dir = os.path.join(os.path.dirname(__file__), "text_files")
-txt_files = [name for name in os.listdir(file_dir) if "__" not in name]
+txt_files = [name for name in os.listdir(file_dir) if name.endswith(".txt") and "__" not in name]
 
 skipped_files = ["duplicate_binding.txt", "typo_1.txt", "typo_2.txt", "unregistered_rule.txt"]
 

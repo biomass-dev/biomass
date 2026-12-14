@@ -1,6 +1,6 @@
-Thermodynamic restrictions (:py:mod:`biomass.construction.thermodynamic_restrictions`)
---------------------------------------------------------------------------------------
+Thermodynamic restrictions (:py:mod:`biomass.construction.matching.thermodynamic_restrictions`)
+-----------------------------------------------------------------------------------------------
 
-.. autoclass:: biomass.construction.thermodynamic_restrictions.ThermodynamicRestrictions
+.. autoclass:: biomass.construction.matching.thermodynamic_restrictions.ThermodynamicRestrictions
    :members:
 

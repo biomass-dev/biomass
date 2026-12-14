@@ -114,10 +114,12 @@ class TestFindCyclicReactionRoutes:
             assert route in expected_routes
 
     def test_matches_prev_on_kholodenko(self, load_fixture_model):
-        from biomass.construction.thermodynamic_restrictions import (
+        from biomass.construction.matching.thermodynamic_restrictions import (
             ComplexFormation as PrevComplexFormation,
         )
-        from biomass.construction.thermodynamic_restrictions import ThermodynamicRestrictions
+        from biomass.construction.matching.thermodynamic_restrictions import (
+            ThermodynamicRestrictions,
+        )
 
         kholodenko2_model = load_fixture_model("Kholodenko1999_2.txt")
         bridge = find_cyclic_reaction_routes(kholodenko2_model)

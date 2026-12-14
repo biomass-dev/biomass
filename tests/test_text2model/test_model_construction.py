@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from biomass import Model, Text2Model, run_simulation
-from biomass.construction.thermodynamic_restrictions import DuplicateError
+from biomass.construction.matching.thermodynamic_restrictions import DuplicateError
 
 
 def test_preprocessing():
@@ -166,7 +166,6 @@ def test_cleanup():
         "Kholodenko1999",
         "michaelis_menten_jl",
         "Kholodenko1999_jl",
-        "duplicate_binding",
     ]:
         assert os.path.isdir(
             os.path.join(
@@ -182,3 +181,11 @@ def test_cleanup():
                 model,
             )
         )
+    # A failed conversion must not leave a model directory behind.
+    assert not os.path.isdir(
+        os.path.join(
+            os.path.dirname(__file__),
+            "text_files",
+            "duplicate_binding",
+        )
+    )

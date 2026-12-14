@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ..thermodynamic_restrictions import (
+from ..matching.thermodynamic_restrictions import (
     ComplexFormation,
     DuplicateError,
     ThermodynamicRestrictions,

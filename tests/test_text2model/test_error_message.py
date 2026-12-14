@@ -4,7 +4,7 @@ import shutil
 import pytest
 
 from biomass import Text2Model
-from biomass.construction.reaction_rules import DetectionError
+from biomass.construction.matching.reaction_rules import DetectionError
 
 
 def test_preprocessing():
@@ -37,6 +37,13 @@ def test_typo_detection():
         with pytest.raises(DetectionError) as e:
             typo.convert()
         assert "Maybe: 'binds'." in str(e.value)
+        assert not os.path.isdir(
+            os.path.join(
+                os.path.dirname(__file__),
+                "text_files",
+                f"typo_{i}",
+            )
+        )
 
 
 def test_unregistered_rule():
@@ -53,32 +60,12 @@ def test_unregistered_rule():
 
 
 def test_cleanup():
-    for i in ["1", "2"]:
-        assert os.path.isdir(
+    # A failed conversion must not leave a model directory behind.
+    for name in ["typo_1", "typo_2", "unregistered_rule"]:
+        assert not os.path.isdir(
             os.path.join(
                 os.path.dirname(__file__),
                 "text_files",
-                f"typo_{i}",
+                name,
             )
         )
-        shutil.rmtree(
-            os.path.join(
-                os.path.dirname(__file__),
-                "text_files",
-                f"typo_{i}",
-            )
-        )
-    assert os.path.isdir(
-        os.path.join(
-            os.path.dirname(__file__),
-            "text_files",
-            "unregistered_rule",
-        )
-    )
-    shutil.rmtree(
-        os.path.join(
-            os.path.dirname(__file__),
-            "text_files",
-            "unregistered_rule",
-        )
-    )
