@@ -117,7 +117,7 @@ class ReactionRules(ThermodynamicRestrictions):
     Attributes
     ----------
     input_txt : str
-        Model description file (*.txt), e.g.,
+        Model description file (``*.txt``), e.g.,
         `Kholodenko1999.txt <https://github.com/pasmopy/pasmopy/blob/master/tests/text_files/Kholodenko1999.txt>`_.
     similarity_threshold : float
         If all match_scores are below this value, expected_word will not be returned.

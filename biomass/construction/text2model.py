@@ -34,7 +34,7 @@ class Text2Model(ReactionRules):
     Attributes
     ----------
     input_txt : str
-        Model description file (*.txt), e.g., 'Kholodenko1999.txt'
+        Model description file (``*.txt``), e.g., 'Kholodenko1999.txt'
     similarity_threshold : float (default: 0.7)
         Similarity threshold used in text-to-model conversion. Must lie within (0, 1).
     lang : Literal["python", "julia"] (default: 'python')
