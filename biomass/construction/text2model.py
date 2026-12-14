@@ -1,6 +1,5 @@
 import os
 import shutil
-from dataclasses import dataclass
 from typing import Dict, List, Literal, Optional
 
 import numpy as np
@@ -17,8 +16,9 @@ from .parsing import (
 )
 from .parsing.thermodynamics import find_cyclic_reaction_routes
 
+_LANG = Literal["python", "julia"]
 
-@dataclass
+
 class Text2Model:
     """
     Build a BioMASS-formatted model based on template.
@@ -35,7 +35,9 @@ class Text2Model:
     similarity_threshold : float (default: 0.7)
         Similarity threshold used in text-to-model conversion. Must lie within (0, 1).
     lang : Literal["python", "julia"] (default: 'python')
-        Either 'python' or 'julia'.
+        Deprecated: pass ``lang`` to :meth:`convert` instead. Passing it
+        here raises a ``DeprecationWarning`` and support will be removed
+        in a future release.
 
         - 'python': biomass (https://github.com/biomass-dev/biomass)
         - 'julia': BioMASS.jl (https://github.com/biomass-dev/BioMASS.jl)
@@ -52,19 +54,37 @@ class Text2Model:
         (no fuzzy matching).
     """
 
-    input_txt: str
-    similarity_threshold: float = 0.7
-    lang: Literal["python", "julia"] = "python"
-    engine: Literal["match", "parse"] = "match"
+    def __init__(
+        self,
+        input_txt: str,
+        *,
+        similarity_threshold: float = 0.7,
+        lang: Optional[_LANG] = None,
+        engine: Literal["match", "parse"] = "match",
+    ) -> None:
+        if lang is None:
+            lang = "python"
+        else:
+            import warnings
 
-    def __post_init__(self) -> None:
-        if not os.path.isfile(self.input_txt):
-            raise FileNotFoundError(f"{self.input_txt} does not exist.")
-        if self.lang not in ("python", "julia"):
+            warnings.warn(
+                "Passing 'lang' to Text2Model is deprecated and will be removed in a future release. "
+                "Use convert(lang=...) instead.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+
+        if not os.path.isfile(input_txt):
+            raise FileNotFoundError(f"{input_txt} does not exist.")
+        if lang not in ("python", "julia"):
             raise ValueError("lang must be either 'python' or 'julia'.")
-        if self.engine not in ("match", "parse"):
-            raise ValueError(f"engine must be either 'match' or 'parse', got {self.engine!r}.")
-        self.name: str = os.path.splitext(self.input_txt)[0]
+        if engine not in ("match", "parse"):
+            raise ValueError(f"engine must be either 'match' or 'parse', got {engine!r}.")
+        self.input_txt = input_txt
+        self.similarity_threshold = similarity_threshold
+        self.lang = lang
+        self.engine = engine
+        self.name = os.path.splitext(input_txt)[0]
         self._match_engine: Optional[MatchEngine] = None
         self._stoichiometry_matrix = None
         self._graph = None

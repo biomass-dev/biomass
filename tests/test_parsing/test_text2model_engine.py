@@ -122,19 +122,26 @@ class TestEngineSelection:
         assert "2 parameters" in out
 
     def test_engine_validated_at_construction(self, workdir):
-        # the engine check fires in __post_init__
         with pytest.raises(
             ValueError, match="engine must be either 'match' or 'parse', got 'other'."
         ):
             Text2Model("model.txt", engine="other")
 
-    def test_engine_positional_after_lang(self, workdir):
-        # engine is the last field, so the positional signature
-        # (input_txt, similarity_threshold, lang) is unchanged
-        model = Text2Model("model.txt", 0.5, "julia", "parse")
+    def test_engine_kwargs_land_correctly(self, workdir):
+        model = Text2Model("model.txt", similarity_threshold=0.5, lang="julia", engine="parse")
         assert (model.engine, model.lang, model.similarity_threshold) == ("parse", "julia", 0.5)
         model.convert()
         assert (workdir / "model_jl" / "ode.jl").is_file()
+
+    def test_optional_args_are_keyword_only(self, workdir):
+        # only input_txt is positional; passing similarity_threshold/lang/engine
+        # positionally is a TypeError
+        with pytest.raises(TypeError):
+            Text2Model("model.txt", 0.5)
+        with pytest.raises(TypeError):
+            Text2Model("model.txt", "julia")
+        with pytest.raises(TypeError):
+            Text2Model("model.txt", "julia", "parse")
 
     def test_convert_rejects_engine_kwarg(self, workdir):
         # engine is no longer a convert() parameter
