@@ -27,8 +27,8 @@ After saving this as ``my_model.txt``, it can be converted to an executable mode
 
    from biomass import Text2Model
 
-   model = Text2Model("my_model.txt")
-   model.convert(engine="parse")  # writes my_model/ (or my_model_jl/ for lang="julia")
+   model = Text2Model("my_model.txt", engine="parse")  # or engine="match" for the legacy engine
+   model.convert()  # writes my_model/ (or my_model_jl/ for lang="julia")
 
 .. _choosing-an-engine:
 

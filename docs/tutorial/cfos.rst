@@ -147,7 +147,7 @@ By comparing the reaction scheme (`Fig.1E <https://ars.els-cdn.com/content/image
     110 parameters
 
 .. note::
-    The example above uses the ``match`` engine (the default). BioMASS also provides a new parsing pipeline (``description.convert(engine="parse")``);
+    The example above uses the ``match`` engine (the default). BioMASS also provides a new parsing pipeline (``Text2Model(engine="parse").convert()``);
     it reads a slightly different dialect of the text format (see :doc:`/tutorial/dsl`, ":ref:`choosing-an-engine`"). The c-Fos text above uses a few legacy-only verb forms (e.g. ``is translated into``); those lines must be modified to parse correctly with the new engine.
 
 You can also export model reactions as markdown files by running the following code:
