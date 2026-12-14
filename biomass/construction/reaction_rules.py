@@ -109,7 +109,7 @@ class ReactionRules(ThermodynamicRestrictions):
 
     From v0.2.2, you can specify directionality in binding-dissociation reaction via different arrows:
 
-    .. code-block:: python
+    .. code-block::
 
         E + S ⇄ ES | kf=0.003, kr=0.001 | E=100, S=50  # bi-directional
         ES → E + P | kf=0.002  # unidirectional
