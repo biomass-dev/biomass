@@ -2,7 +2,7 @@ Parameter estimation (:py:mod:`biomass.estimation.optimizer`)
 =============================================================
 
 .. autoclass:: biomass.estimation.Optimizer
-   :members: 
+   :members:
 
 .. autoclass:: biomass.estimation.InitialPopulation
-   :members: 
+   :members:
