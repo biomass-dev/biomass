@@ -43,10 +43,9 @@ def test_text2model():
                         f"{model}.txt",
                     ),
                     similarity_threshold=0.7,
-                    lang=lang,
                 )
                 mm_kinetics.register_word({"dissociate": ["releases"]})
-                mm_kinetics.convert()
+                mm_kinetics.convert(lang=lang)
             elif model == "Kholodenko1999":
                 mapk_cascade = Text2Model(
                     os.path.join(
@@ -54,9 +53,8 @@ def test_text2model():
                         "text_files",
                         f"{model}.txt",
                     ),
-                    lang=lang,
                 )
-                mapk_cascade.convert()
+                mapk_cascade.convert(lang=lang)
                 # test thermodynamic restrictions
                 desired = [
                     {"10", "11", "12", "9"},

@@ -128,10 +128,10 @@ class TestEngineSelection:
             Text2Model("model.txt", engine="other")
 
     def test_engine_kwargs_land_correctly(self, workdir):
-        model = Text2Model("model.txt", similarity_threshold=0.5, lang="julia", engine="parse")
-        assert (model.engine, model.lang, model.similarity_threshold) == ("parse", "julia", 0.5)
+        model = Text2Model("model.txt", similarity_threshold=0.5, engine="parse")
+        assert (model.engine, model.similarity_threshold) == ("parse", 0.5)
         model.convert()
-        assert (workdir / "model_jl" / "ode.jl").is_file()
+        assert (workdir / "model" / "ode.py").is_file()
 
     def test_optional_args_are_keyword_only(self, workdir):
         # only input_txt is positional; passing similarity_threshold/lang/engine
@@ -148,10 +148,24 @@ class TestEngineSelection:
         with pytest.raises(TypeError):
             Text2Model("model.txt").convert(engine="parse")
 
+    def test_constructor_lang_deprecated_but_works(self, workdir):
+        with pytest.warns(DeprecationWarning, match=r"convert\(lang=\.\.\.\)"):
+            model = Text2Model("model.txt", lang="julia")
+        assert model.lang == "julia"  # alias still lands
+        model.convert()  # falls back to self.lang
+        assert (workdir / "model_jl" / "ode.jl").is_file()
+
+    def test_convert_lang_precedence_over_constructor(self, workdir):
+        with pytest.warns(DeprecationWarning, match=r"convert\(lang=\.\.\.\)"):
+            model = Text2Model("model.txt", lang="julia")
+        assert model.lang == "julia"
+        model.convert(lang="python")  # convert() kwarg takes precedence
+        assert (workdir / "model" / "ode.py").is_file()
+
 
 class TestEngineJulia:
     def test_parser_engine_julia_layout(self, workdir):
-        Text2Model("model.txt", lang="julia", engine="parse").convert()
+        Text2Model("model.txt", engine="parse").convert(lang="julia")
         jl_dir = workdir / "model_jl"
         for name in (
             "ode.jl",
@@ -167,9 +181,9 @@ class TestEngineJulia:
         assert not (jl_dir / "ode.py").exists()
 
     def test_julia_flux_lines_match(self, workdir):
-        Text2Model("model.txt", lang="julia").convert()
+        Text2Model("model.txt").convert(lang="julia")
         match_ode = (workdir / "model_jl" / "ode.jl").read_text()
-        Text2Model("model.txt", lang="julia", engine="parse").convert(overwrite=True)
+        Text2Model("model.txt", engine="parse").convert(lang="julia", overwrite=True)
         parser_ode = (workdir / "model_jl" / "ode.jl").read_text()
         flux_line = "v[1] = p[C.kf1] * u[V.A] * u[V.B] - p[C.kr1] * u[V.AB]"
         assert flux_line in match_ode

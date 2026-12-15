@@ -19,6 +19,14 @@ from .parsing.thermodynamics import find_cyclic_reaction_routes
 _LANG = Literal["python", "julia"]
 
 
+class _UnsetLang:
+    def __repr__(self) -> str:
+        return "<unset>"
+
+
+_UNSET = _UnsetLang()
+
+
 class Text2Model:
     """
     Build a BioMASS-formatted model based on template.
@@ -59,10 +67,10 @@ class Text2Model:
         input_txt: str,
         *,
         similarity_threshold: float = 0.7,
-        lang: Optional[_LANG] = None,
+        lang: Optional[_LANG] = _UNSET,
         engine: Literal["match", "parse"] = "match",
     ) -> None:
-        if lang is None:
+        if lang is _UNSET:
             lang = "python"
         else:
             import warnings
@@ -77,7 +85,7 @@ class Text2Model:
         if not os.path.isfile(input_txt):
             raise FileNotFoundError(f"{input_txt} does not exist.")
         if lang not in ("python", "julia"):
-            raise ValueError("lang must be either 'python' or 'julia'.")
+            raise ValueError(f"lang must be either 'python' or 'julia', got {lang!r}.")
         if engine not in ("match", "parse"):
             raise ValueError(f"engine must be either 'match' or 'parse', got {engine!r}.")
         self.input_txt = input_txt
@@ -118,6 +126,7 @@ class Text2Model:
     def convert(
         self,
         *,
+        lang: Optional[_LANG] = _UNSET,
         show_restrictions: bool = False,
         overwrite: bool = False,
     ) -> None:
@@ -126,11 +135,18 @@ class Text2Model:
 
         Parameters
         ----------
-        show_restrictions : bool (defauld: :obj:`False`)
+        lang : Literal["python", "julia"]
+            Which language to generate the model for:
+
+            - 'python': biomass (https://github.com/biomass-dev/biomass)
+            - 'julia': BioMASS.jl (https://github.com/biomass-dev/BioMASS.jl)
+
+            If not specified, the value passed to the constructor is used (default: 'python').
+        show_restrictions : bool (default: :obj:`False`)
             Whether to display reaction indices in which thermodynamic restrictions should be
             imposed. These detailed balance constraints require the product of the equilibrium
             constants along a cycle to be equal to 1.
-        overwrite : bool (defauld: :obj:`False`)
+        overwrite : bool (default: :obj:`False`)
             If :obj:`True`, the model folder will be overwritten.
 
         Examples
@@ -140,15 +156,19 @@ class Text2Model:
         >>> Text2Model("Kholodenko1999_2.txt", engine="parse").convert()
 
         """
+        if lang is _UNSET:
+            lang = self.lang
+        elif lang not in ("python", "julia"):
+            raise ValueError(f"lang must be either 'python' or 'julia', got {lang!r}.")
 
-        model_dir = f"{self.name}" if self.lang == "python" else f"{self.name}_jl"
+        model_dir = f"{self.name}" if lang == "python" else f"{self.name}_jl"
         if overwrite and os.path.isdir(model_dir):
             shutil.rmtree(model_dir)
 
         if self.engine == "parse":
             with open(self.input_txt, encoding="utf-8") as f:
                 model = analyze(parse(f.read()))
-            render_model(model, model_dir, lang=self.lang)
+            render_model(model, model_dir, lang=lang)
             print("Model information\n-----------------")
             print(f"{len(model.reactions):d} reactions")
             print(f"{len(model.species):d} species")
@@ -166,7 +186,7 @@ class Text2Model:
 
         match_engine = self.match_engine
         match_engine.build()
-        match_engine.render(model_dir, lang=self.lang)
+        match_engine.render(model_dir, lang=lang)
         print("Model information\n-----------------")
         print(f"{len(match_engine.reactions):d} reactions")
         print(f"{len(match_engine.species):d} species")

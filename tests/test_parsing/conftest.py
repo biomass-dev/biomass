@@ -108,7 +108,7 @@ def matcher_dir(tmp_path_factory, anchor, lang):
     tmp = tmp_path_factory.mktemp("match")
     src = tmp / f"match_{anchor}.txt"
     shutil.copy(OLD_FIXTURES / f"{anchor}.txt", src)
-    Text2Model(str(src), lang=lang).convert()
+    Text2Model(str(src)).convert(lang=lang)
     return tmp / model_dirname(f"match_{anchor}", lang)
 
 

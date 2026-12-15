@@ -77,4 +77,4 @@ class TestDuplicateBinding:
         src = tmp_path / f"prev_{duplicate_binding_path.stem}.txt"
         shutil.copy(duplicate_binding_path, src)
         with pytest.raises(DuplicateError, match="Duplicate binding-dissociation"):
-            Text2Model(str(src), lang=lang).convert()
+            Text2Model(str(src)).convert(lang=lang)
