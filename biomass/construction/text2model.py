@@ -1,5 +1,6 @@
 import os
 import shutil
+import warnings
 from typing import Dict, List, Literal, Optional
 
 import numpy as np
@@ -19,12 +20,12 @@ from .parsing.thermodynamics import find_cyclic_reaction_routes
 _LANG = Literal["python", "julia"]
 
 
-class _UnsetLang:
+class _UnsetType:
     def __repr__(self) -> str:
         return "<unset>"
 
 
-_UNSET = _UnsetLang()
+_UNSET = _UnsetType()
 
 
 class Text2Model:
@@ -42,6 +43,7 @@ class Text2Model:
         Model description file (``*.txt``), e.g., 'Kholodenko1999.txt'
     similarity_threshold : float (default: 0.7)
         Similarity threshold used in text-to-model conversion. Must lie within (0, 1).
+        Only used when ``engine="match"``; ignored with a warning when ``engine="parse"``.
     lang : Literal["python", "julia"] (default: 'python')
         Deprecated: pass ``lang`` to :meth:`convert` instead. Passing it
         here raises a ``DeprecationWarning`` and support will be removed
@@ -66,15 +68,13 @@ class Text2Model:
         self,
         input_txt: str,
         *,
-        similarity_threshold: float = 0.7,
+        similarity_threshold: Optional[float] = _UNSET,
         lang: Optional[_LANG] = _UNSET,
         engine: Literal["match", "parse"] = "match",
     ) -> None:
         if lang is _UNSET:
             lang = "python"
         else:
-            import warnings
-
             warnings.warn(
                 "Passing 'lang' to Text2Model is deprecated and will be removed in a future release. "
                 "Use convert(lang=...) instead.",
@@ -88,6 +88,20 @@ class Text2Model:
             raise ValueError(f"lang must be either 'python' or 'julia', got {lang!r}.")
         if engine not in ("match", "parse"):
             raise ValueError(f"engine must be either 'match' or 'parse', got {engine!r}.")
+        if engine == "parse" and similarity_threshold not in (_UNSET, None):
+            warnings.warn(
+                "similarity_threshold is ignored when engine='parse'.",
+                UserWarning,
+                stacklevel=2,
+            )
+        if (similarity_threshold is _UNSET) or (similarity_threshold is None):
+            similarity_threshold = 0.7
+        elif not (0.0 < similarity_threshold < 1.0):
+            # also validated by MatchEngine; validated eagerly here so the error fires at
+            # construction, not `convert()`
+            raise ValueError(
+                f"similarity_threshold must lie within (0, 1), got {similarity_threshold}."
+            )
         self.input_txt = input_txt
         self.similarity_threshold = similarity_threshold
         self.lang = lang

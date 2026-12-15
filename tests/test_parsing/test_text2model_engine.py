@@ -128,7 +128,9 @@ class TestEngineSelection:
             Text2Model("model.txt", engine="other")
 
     def test_engine_kwargs_land_correctly(self, workdir):
-        model = Text2Model("model.txt", similarity_threshold=0.5, engine="parse")
+        with pytest.warns(UserWarning, match="similarity_threshold is ignored"):
+            # engine='parse' ignores similarity_threshold with a warning
+            model = Text2Model("model.txt", similarity_threshold=0.5, engine="parse")
         assert (model.engine, model.similarity_threshold) == ("parse", 0.5)
         model.convert()
         assert (workdir / "model" / "ode.py").is_file()
@@ -161,6 +163,27 @@ class TestEngineSelection:
         assert model.lang == "julia"
         model.convert(lang="python")  # convert() kwarg takes precedence
         assert (workdir / "model" / "ode.py").is_file()
+
+    def test_similarity_threshold_is_validated(self, workdir):
+        for value in (-0.1, 0.0, 1.0, 1.5):
+            with pytest.raises(ValueError, match="similarity_threshold must lie within"):
+                Text2Model("model.txt", similarity_threshold=value)
+
+        for value in (0.01, 0.5, 0.99):
+            Text2Model("model.txt", similarity_threshold=value)
+
+    def test_parse_engine_default_does_not_warn(self, workdir):
+        import warnings
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", UserWarning)
+            Text2Model("model.txt", engine="parse")
+
+        # passing None is equivalent to _UNSET: no warning even with engine='parse'
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", UserWarning)
+            model = Text2Model("model.txt", engine="parse", similarity_threshold=None)
+        assert model.similarity_threshold == 0.7
 
 
 class TestEngineJulia:
