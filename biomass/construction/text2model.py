@@ -34,7 +34,7 @@ class Text2Model(ReactionRules):
     Attributes
     ----------
     input_txt : str
-        Model description file (*.txt), e.g., 'Kholodenko1999.txt'
+        Model description file (``*.txt``), e.g., 'Kholodenko1999.txt'
     similarity_threshold : float (default: 0.7)
         Similarity threshold used in text-to-model conversion. Must lie within (0, 1).
     lang : Literal["python", "julia"] (default: 'python')
@@ -749,7 +749,7 @@ class Text2Model(ReactionRules):
 
         Examples
         --------
-        >>> from pasmopy import Text2Model
+        >>> from biomass import Text2Model
         >>> Text2Model("Kholodenko1999.txt").convert()
         >>> Text2Model("Kholodenko1999_2.txt").convert(engine="parse")
 
@@ -833,7 +833,7 @@ class Text2Model(ReactionRules):
 
         Examples
         --------
-        >>> from pasmopy import Text2Model
+        >>> from biomass import Text2Model
         >>> Text2Model("Kholodenko1999.txt").to_markdown(25)
 
         """
@@ -949,7 +949,7 @@ class Text2Model(ReactionRules):
 
         Examples
         --------
-        >>> from pasmopy import Text2Model
+        >>> from biomass import Text2Model
         >>> mm_kinetics = Text2Model("michaelis_menten.txt")
         >>> mm_kinetics.register_word({"dissociate": ["releases"]})
         >>> mm_kinetics.convert()

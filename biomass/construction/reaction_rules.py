@@ -64,52 +64,52 @@ class ReactionRules(ThermodynamicRestrictions):
         * - Rule
           - Example sentence
           - Parameters (optional)
-        * - :func:`~pasmopy.construction.reaction_rules.dimerize`
+        * - :meth:`~ReactionRules.dimerize`
           - *A* dimerizes <--> *AA*
           - .. math:: kf, kr
-        * - :func:`~pasmopy.construction.reaction_rules.bind`
+        * - :meth:`~ReactionRules.bind`
           - *A* binds *B* <--> *AB*
           - .. math:: kf, kr
-        * - :func:`~pasmopy.construction.reaction_rules.dissociate`
+        * - :meth:`~ReactionRules.dissociate`
           - *AB* dissociates to *A* and *B*
           - .. math:: kf, kr
-        * - :func:`~pasmopy.construction.reaction_rules.is_phosphorylated`
+        * - :meth:`~ReactionRules.is_phosphorylated`
           - *uA* is phosphorylated <--> *pA*
           - .. math:: kf, kr
-        * - :func:`~pasmopy.construction.reaction_rules.is_dephosphorylated`
+        * - :meth:`~ReactionRules.is_dephosphorylated`
           - *pA* is dephosphorylated --> *uA*
           - .. math:: V, K
-        * - :func:`~pasmopy.construction.reaction_rules.phosphorylate`
+        * - :meth:`~ReactionRules.phosphorylate`
           - *B* phosphorylates *uA* --> *pA*
           - .. math:: V, K
-        * - :func:`~pasmopy.construction.reaction_rules.dephosphorylate`
+        * - :meth:`~ReactionRules.dephosphorylate`
           - *B* dephosphorylates *pA* --> *uA*
           - .. math:: V, K
-        * - :func:`~pasmopy.construction.reaction_rules.transcribe`
+        * - :meth:`~ReactionRules.transcribe`
           - *B* transcribes *a*
           - .. math:: V, K, n, (KF, nF)
-        * - :func:`~pasmopy.construction.reaction_rules.synthesize`
+        * - :meth:`~ReactionRules.synthesize`
           - *B* synthesizes *A*
           - .. math:: kf
-        * - :func:`~pasmopy.construction.reaction_rules.is_synthesized`
+        * - :meth:`~ReactionRules.is_synthesized`
           - *A* is synthesized
           - .. math:: kf
-        * - :func:`~pasmopy.construction.reaction_rules.degrade`
+        * - :meth:`~ReactionRules.degrade`
           - *B* degrades *A*
           - .. math:: kf
-        * - :func:`~pasmopy.construction.reaction_rules.is_degraded`
+        * - :meth:`~ReactionRules.is_degraded`
           - *A* is degraded
           - .. math:: kf
-        * - :func:`~pasmopy.construction.reaction_rules.translocate`
+        * - :meth:`~ReactionRules.translocate`
           - *Acyt* translocates from cytoplasm to nucleus (Vcyt, Vnuc) <--> *Anuc*
           - .. math:: kf, kr, (V_{pre}, V_{post})
-        * - :func:`~pasmopy.construction.reaction_rules.user_defined`
+        * - :meth:`~ReactionRules.user_defined`
           - @rxn Reactant --> Product: *define rate equation here*
           - *user-defined*
 
     From v0.2.2, you can specify directionality in binding-dissociation reaction via different arrows:
 
-    .. code-block:: python
+    .. code-block::
 
         E + S ⇄ ES | kf=0.003, kr=0.001 | E=100, S=50  # bi-directional
         ES → E + P | kf=0.002  # unidirectional
@@ -117,8 +117,8 @@ class ReactionRules(ThermodynamicRestrictions):
     Attributes
     ----------
     input_txt : str
-        Model description file (*.txt), e.g.,
-        `Kholodenko1999.txt <https://github.com/pasmopy/pasmopy/blob/master/tests/text_files/Kholodenko1999.txt>`_.
+        Model description file (``*.txt``), e.g.,
+        `Kholodenko1999.txt <https://github.com/biomass-dev/biomass/blob/master/tests/test_text2model/text_files/Kholodenko1999.txt>`_.
     similarity_threshold : float
         If all match_scores are below this value, expected_word will not be returned.
     parameters : list of strings

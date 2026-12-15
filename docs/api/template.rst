@@ -6,7 +6,7 @@ Template for BioMASS model construction (:py:mod:`biomass.construction.template`
 
 .. automodule:: biomass.construction.template.observable
    :members:
-   
+
 .. automodule:: biomass.construction.template.search_param
    :members:
 
