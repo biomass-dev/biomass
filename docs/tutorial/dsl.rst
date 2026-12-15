@@ -3,7 +3,8 @@ Building models from text: the Text2Model language
 
 .. contents::
 
-BioMASS can build an executable model from a description of a biochemical system using the `Text2Model <https://pasmopy.readthedocs.io/en/latest/model_development.html>`_ syntax :cite:p:`imoto2022text`. This page will document the syntax and features of the Text2Model language.
+BioMASS can build an executable model from a description of a biochemical system using the Text2Model syntax, originally introduced by the `Pasmopy project <https://github.com/pasmopy/pasmopy>`_ :cite:p:`imoto2022text`. This page will document the syntax and features of the Text2Model language.
+
 
 In a Text2Model file, each line describes a single reaction, defining its reactants, products, rate law, and parameters.
 It can also configure various aspects of the simulation to be conducted in BioMASS, such as the simulation time span, initial concentrations, and the observables.
