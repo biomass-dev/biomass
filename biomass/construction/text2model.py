@@ -1,6 +1,7 @@
 import os
 import shutil
 import warnings
+from collections.abc import Sequence
 from typing import Dict, List, Literal, Optional
 
 import numpy as np
@@ -10,11 +11,13 @@ from ..analysis import network_graph
 from .matching.engine import MatchEngine
 from .parsing import (
     DEFAULT_REGISTRY,
+    ReactionTypeRegistry,
     analyze,
     parse,
-    register_word,
     render_model,
 )
+from .parsing.ir import Model
+from .parsing.printing import PYTHON_ALGEBRA, print_expr
 from .parsing.thermodynamics import find_cyclic_reaction_routes
 
 _LANG = Literal["python", "julia"]
@@ -108,8 +111,11 @@ class Text2Model:
         self.engine = engine
         self.name = os.path.splitext(input_txt)[0]
         self._match_engine: Optional[MatchEngine] = None
+        self._restrictions: Optional[List[List[str]]] = None
         self._stoichiometry_matrix = None
         self._graph = None
+        self._ir_model = None
+        self._parse_registry: Optional[ReactionTypeRegistry] = None
 
     @property
     def stoichiometry_matrix(self) -> csr_matrix:
@@ -117,6 +123,10 @@ class Text2Model:
         The model's stoichiometry_matrix.
         """
         if self._stoichiometry_matrix is None:
+            if self.engine == "parse":
+                self._stoichiometry_matrix = self.model.stoichiometry_matrix()
+                return self._stoichiometry_matrix
+
             sm = lil_matrix((len(self.species), len(self.kinetics)), dtype="int")
             for i, reaction in enumerate(self.kinetics):
                 for r in reaction.reactants:
@@ -130,12 +140,57 @@ class Text2Model:
 
     @property
     def match_engine(self) -> MatchEngine:
-        """The lazily-built regex/fuzzy-matching engine."""
+        """The regex/fuzzy-matching engine, or an error if the engine is not 'match'."""
+        if self.engine != "match":
+            raise RuntimeError("The match engine is only available when engine='match'.")
         if self._match_engine is None:
             self._match_engine = MatchEngine(
                 self.input_txt, similarity_threshold=self.similarity_threshold
             )
         return self._match_engine
+
+    @property
+    def model(self) -> Model:
+        """The parsed IR model (``engine="parse"`` only)."""
+        if self.engine != "parse":
+            raise RuntimeError("The IR model is only available when engine='parse'.")
+        if self._ir_model is None:
+            with open(self.input_txt, encoding="utf-8") as f:
+                self._ir_model = analyze(parse(f.read(), registry=self._registry))
+        return self._ir_model
+
+    @property
+    def _registry(self) -> ReactionTypeRegistry:
+        """Per-instance copy of the parsing registry."""
+        if self._parse_registry is None:
+            self._parse_registry = DEFAULT_REGISTRY.copy()
+        return self._parse_registry
+
+    @property
+    def species(self):
+        if self.engine == "parse":
+            return SpeciesNameView(self.model)
+        return self.match_engine.species
+
+    @property
+    def parameters(self):
+        if self.engine == "parse":
+            return ParameterNameView(self.model)
+        return self.match_engine.parameters
+
+    @property
+    def reactions(self):
+        if self.engine == "parse":
+            return ReactionView(self.model)
+        return self.match_engine.reactions
+
+    @property
+    def restrictions(self):
+        if self.engine == "parse":
+            if self._restrictions is None:
+                self._restrictions = find_cyclic_reaction_routes(self.model)
+            return self._restrictions
+        return self.match_engine.restrictions
 
     def convert(
         self,
@@ -180,15 +235,14 @@ class Text2Model:
             shutil.rmtree(model_dir)
 
         if self.engine == "parse":
-            with open(self.input_txt, encoding="utf-8") as f:
-                model = analyze(parse(f.read()))
+            model = self.model
             render_model(model, model_dir, lang=lang)
             print("Model information\n-----------------")
             print(f"{len(model.reactions):d} reactions")
             print(f"{len(model.species):d} species")
             print(f"{len(model.parameters):d} parameters")
             if show_restrictions:
-                restrictions = find_cyclic_reaction_routes(model)
+                restrictions = self.restrictions
                 if len(restrictions) == 0:
                     print("No cyclic reaction routes.")
                 else:
@@ -206,12 +260,13 @@ class Text2Model:
         print(f"{len(match_engine.species):d} species")
         print(f"{len(match_engine.parameters):d} parameters")
         if show_restrictions:
-            if len(match_engine.restrictions) == 0:
+            restrictions = self.restrictions
+            if len(restrictions) == 0:
                 print("No cyclic reaction routes.")
             else:
                 print("\nThermodynamic restrictions")
                 print("--------------------------")
-                for restriction in match_engine.restrictions:
+                for restriction in restrictions:
                     print("{" + ", ".join(restriction) + "}")
 
     def __getattr__(self, item: str):
@@ -349,6 +404,16 @@ class Text2Model:
         terminology : Dict[str, List[str]], optional
             Pair of reaction rule and user-defined rule words.
 
+        Notes
+        -----
+        Registered words apply to this instance only and should be set before
+        the first `convert()`/`to_markdown()` call. With ``engine="parse"`` the
+        words go into a per-instance copy of the parsing registry; with
+        ``engine="match"`` they go into the matcher's rule words. A word whose
+        reaction type is unknown to the parsing registry is skipped. Supplying a
+        word already bound to a different reaction type raises ``ValueError``;
+        supplying it again for the same type is idempotent.
+
         Examples
         --------
         >>> from biomass import Text2Model
@@ -359,42 +424,48 @@ class Text2Model:
         """
         if terminology is None:
             terminology = {}
+        if self.engine == "parse":
+            registry = self._registry
+            to_register: Dict[str, List[str]] = {}
+            for rule, words in terminology.items():
+                if registry.get_type(rule) is None:
+                    # skip rules the parsing engine doesn't know
+                    continue
+                for word in words:
+                    existing = registry.get(word)
+                    if existing is not None:
+                        if existing.name != rule:
+                            raise ValueError(
+                                f"Cannot supply '{word}' to '{rule}': the word is "
+                                f"already registered for the rule '{existing.name}'."
+                            )
+                        continue
+                    to_register.setdefault(rule, []).append(word)
+            if to_register:
+                registry.register_word(to_register)
+
+            self._ir_model = None
+            self._restrictions = None
+            return
+
+        rule_words = self.rule_words
         for rxn_rule in terminology.keys():
             assert isinstance(rxn_rule, str)
-            if rxn_rule not in self.rule_words.keys():
+            if rxn_rule not in rule_words.keys():
                 raise ValueError(
                     f"{rxn_rule} is not defined in reaction_rules.\n"
-                    f"Choose a reaction rule from {', '.join(map(str, self.rule_words.keys()))}"
+                    f"Choose a reaction rule from {', '.join(map(str, rule_words.keys()))}"
                 )
             for my_word in terminology[rxn_rule]:
                 assert isinstance(my_word, str)
-                for rule, words in self.rule_words.items():
+                for rule, words in rule_words.items():
                     for registered_word in words:
                         if " " + my_word in registered_word and registered_word in " " + my_word:
                             raise NameError(
                                 f"Cannot supply '{my_word}' to '{rxn_rule}'. "
                                 f"Currently, it is used in the rule: {rule}"
                             )
-                self.rule_words[rxn_rule].append(" " + my_word)
-        # mirror the registration onto the parsing engine's process-wide
-        # registry as well, so the same words work with `engine="parse"`.
-        to_register: Dict[str, List[str]] = {}
-        for rule, words in terminology.items():
-            if DEFAULT_REGISTRY.get_type(rule) is None:
-                # skip rules that don't exist in the parsing engine
-                continue
-            for word in words:
-                existing = DEFAULT_REGISTRY.get(word)
-                if existing is not None:
-                    if existing.name != rule:
-                        raise ValueError(
-                            f"Cannot supply '{word}' to '{rule}': the word is "
-                            f"already registered for the rule '{existing.name}'."
-                        )
-                    continue
-                to_register.setdefault(rule, []).append(word)
-        if to_register:
-            register_word(to_register)
+                rule_words[rxn_rule].append(" " + my_word)
 
     def adjacency_matrix(self, modifiers_as_edges: bool = True) -> np.ndarray:
         """Build a directed adjacency matrix for the model's species network.
@@ -416,6 +487,9 @@ class Text2Model:
         numpy.ndarray
             A square matrix of shape ``(len(self.species), len(self.species))``.
         """
+        if self.engine == "parse":
+            return self.model.adjacency_matrix(modifiers_as_edges=modifiers_as_edges)
+
         num_species = len(self.species)
         adj_matrix = np.zeros((num_species, num_species))
         indx = {species: num for num, species in enumerate(self.species)}
@@ -511,3 +585,97 @@ class Text2Model:
             show_controls,
             which_controls,
         )
+
+
+class SpeciesNameView(Sequence):
+    """List-compatible view over ``ir.Model.species`` keys."""
+
+    __slots__ = ("_model",)
+
+    def __init__(self, model):
+        self._model = model
+
+    def __len__(self):
+        return len(self._model.species)
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return [n for n in self][index]
+        names = self._model.species_names()
+        return names[index]
+
+    def __iter__(self):
+        return iter(self._model.species)
+
+    def __repr__(self):
+        return f"SpeciesNameView({list(self)})"
+
+    def index(self, name):
+        return self._model.species_names().index(name)
+
+
+class ParameterNameView(Sequence):
+    """List-compatible view over ``ir.Model.parameters`` keys."""
+
+    __slots__ = ("_model",)
+
+    def __init__(self, model):
+        self._model = model
+
+    def __len__(self):
+        return len(self._model.parameters)
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return [n for n in self][index]
+        names = self._model.parameter_names()
+        return names[index]
+
+    def __iter__(self):
+        return iter(self._model.parameters)
+
+    def __repr__(self):
+        return f"ParameterNameView({list(self)})"
+
+    def index(self, name):
+        return self._model.parameter_names().index(name)
+
+
+class ReactionView(Sequence):
+    """List-compatible view over ``ir.Model.reactions``.
+
+    Items are the reactions' net rate equations rendered in Python
+    notation (``"v[1] = x[C.kf1] * y[V.A] * y[V.B] - ..."``). For
+    structured access to the :class:`~biomass.construction.parsing.ir.Reaction` objects,
+    use :meth:`reaction`.
+    """
+
+    __slots__ = ("_model",)
+
+    def __init__(self, model):
+        self._model = model
+
+    def __len__(self):
+        return len(self._model.reactions)
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return [
+                self._render(self._model.reactions[i]) for i in range(*index.indices(len(self)))
+            ]
+        return self._render(self._model.reactions[index])
+
+    def __iter__(self):
+        return iter(self._render(rxn) for rxn in self._model.reactions)
+
+    def __repr__(self):
+        return f"ReactionView({list(self)})"
+
+    def reaction(self, index: int):
+        """The structured ``ir.Reaction`` at ``index``; returns a list of reactions
+        when ``index`` is a slice."""
+        return self._model.reactions[index]
+
+    @staticmethod
+    def _render(rxn) -> str:
+        return f"v[{rxn.id}] = {print_expr(rxn.rate_equation, PYTHON_ALGEBRA)}"

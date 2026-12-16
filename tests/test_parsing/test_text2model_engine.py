@@ -227,12 +227,37 @@ class TestRegisterWordBridge:
         # line 2: ES releases <--> E and P (mass action)
         assert "v[2] = x[C.kf2] * y[V.ES] - x[C.kr2] * y[V.E] * y[V.P]" in fluxes
 
-    def test_register_word_is_idempotent(self, workdir, restore_default_registry):
+    def test_parse_word_double_registration_is_idempotent(
+        self, workdir, fixtures_dir, restore_default_registry
+    ):
+        shutil.copy(fixtures_dir / "michaelis_menten.txt", workdir / "model.txt")
         model = Text2Model("model.txt", engine="parse")
         model.register_word({"dissociate": [CUSTOM_WORD]})
-        Text2Model("model.txt").register_word({"dissociate": [CUSTOM_WORD]})
+        model.register_word({"dissociate": [CUSTOM_WORD]})
         model.convert()
-        assert (workdir / "model" / "ode.py").is_file()
+        assert model._registry.get(CUSTOM_WORD).name == "dissociate"
+
+    def test_parse_word_conflict_reports_conflicting_rule(
+        self, workdir, fixtures_dir, restore_default_registry
+    ):
+        shutil.copy(fixtures_dir / "michaelis_menten.txt", workdir / "model.txt")
+        model = Text2Model("model.txt", engine="parse")
+        model.register_word({"dissociate": [CUSTOM_WORD]})
+        with pytest.raises(ValueError, match="already registered for the rule 'dissociate'"):
+            model.register_word({"bind": [CUSTOM_WORD]})
+
+    def test_match_registration_does_not_leak_into_parse(
+        self, workdir, fixtures_dir, restore_default_registry
+    ):
+        shutil.copy(fixtures_dir / "michaelis_menten.txt", workdir / "model.txt")
+        m = Text2Model("model.txt")
+        m.register_word({"dissociate": ["releases"]})
+        p = Text2Model("model.txt", engine="parse")
+        with (
+            pytest.raises(ParseError),
+            pytest.warns(UserWarning, match="unrecognized reaction verb 'releases'"),
+        ):
+            p.convert()
 
     def test_match_only_rule_does_not_break_bridge(self, workdir):
         model = Text2Model("model.txt", engine="parse")
@@ -261,3 +286,20 @@ class TestDialectGaps:
 
         Text2Model("model.txt").convert(overwrite=True)
         assert (workdir / "model" / "ode.py").is_file()
+
+
+class TestReactionView:
+    def test_view_renders_flux_lines(self, workdir):
+        t2m = Text2Model("model.txt", engine="parse")
+        rxns = t2m.reactions
+        assert len(rxns) == 1
+        assert rxns[0] == "v[1] = x[C.kf1] * y[V.A] * y[V.B] - x[C.kr1] * y[V.AB]"
+        assert rxns[0:1] == [rxns[0]]
+        assert list(rxns) == [rxns[0]]
+        assert rxns.index(rxns[0]) == 0
+
+    def test_view_exposes_structured_reaction(self, workdir):
+        rxns = Text2Model("model.txt", engine="parse").reactions
+        ir_rxn = rxns.reaction(0)
+        assert ir_rxn.rule == "bind"
+        assert ir_rxn.parameters == ("kf1", "kr1")
