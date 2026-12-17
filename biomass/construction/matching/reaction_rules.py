@@ -1985,6 +1985,25 @@ class ReactionRules(ThermodynamicRestrictions):
         else:
             raise ValueError("Available symbols are: @rxn, @add, @obs, @sim.")
 
+    def register_user_rule_words(self, terminology: Dict[str, List[str]]) -> None:
+        """Register user-defined rule words."""
+        rule_words = self.rule_words
+        for rxn_rule in terminology.keys():
+            if rxn_rule not in rule_words.keys():
+                raise ValueError(
+                    f"{rxn_rule} is not defined in reaction_rules.\n"
+                    f"Choose a reaction rule from {', '.join(map(str, rule_words.keys()))}"
+                )
+            for my_word in terminology[rxn_rule]:
+                for rule, words in rule_words.items():
+                    for registered_word in words:
+                        if " " + my_word in registered_word and registered_word in " " + my_word:
+                            raise NameError(
+                                f"Cannot supply '{my_word}' to '{rxn_rule}'. "
+                                f"Currently, it is used in the rule: {rule}"
+                            )
+                rule_words[rxn_rule].append(" " + my_word)
+
     def create_ode(self) -> None:
         """
         Find a keyword in each line to identify the reaction rule and

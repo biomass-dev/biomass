@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from typing import Dict, List, Literal, Optional
 
 import numpy as np
-from scipy.sparse import csr_matrix, lil_matrix
+from scipy.sparse import csr_matrix
 
 from ..analysis import network_graph
 from .matching.engine import MatchEngine
@@ -125,17 +125,8 @@ class Text2Model:
         if self._stoichiometry_matrix is None:
             if self.engine == "parse":
                 self._stoichiometry_matrix = self.model.stoichiometry_matrix()
-                return self._stoichiometry_matrix
-
-            sm = lil_matrix((len(self.species), len(self.match_engine.kinetics)), dtype="int")
-            for i, reaction in enumerate(self.match_engine.kinetics):
-                for r in reaction.reactants:
-                    sm[self.species.index(r), i] -= 1
-                for p in reaction.products:
-                    sm[self.species.index(p), i] += 1
-            fixed = [self.species.index(fs) for fs in self.match_engine.fixed_species]
-            sm[fixed, :] = 0
-            self._stoichiometry_matrix = sm.tocsr()
+            else:
+                self._stoichiometry_matrix = self.match_engine.stoichiometry_matrix()
         return self._stoichiometry_matrix
 
     @property
@@ -192,6 +183,28 @@ class Text2Model:
             return self._restrictions
         return self.match_engine.restrictions
 
+    def _print_model_info(
+        self,
+        *,
+        num_reactions: int,
+        num_species: int,
+        num_parameters: int,
+        show_restrictions: bool,
+    ) -> None:
+        print("Model information\n-----------------")
+        print(f"{num_reactions:d} reactions")
+        print(f"{num_species:d} species")
+        print(f"{num_parameters:d} parameters")
+        if show_restrictions:
+            restrictions = self.restrictions
+            if len(restrictions) == 0:
+                print("No cyclic reaction routes.")
+            else:
+                print("\nThermodynamic restrictions")
+                print("--------------------------")
+                for restriction in restrictions:
+                    print("{" + ", ".join(restriction) + "}")
+
     def convert(
         self,
         *,
@@ -237,37 +250,23 @@ class Text2Model:
         if self.engine == "parse":
             model = self.model
             render_model(model, model_dir, lang=lang)
-            print("Model information\n-----------------")
-            print(f"{len(model.reactions):d} reactions")
-            print(f"{len(model.species):d} species")
-            print(f"{len(model.parameters):d} parameters")
-            if show_restrictions:
-                restrictions = self.restrictions
-                if len(restrictions) == 0:
-                    print("No cyclic reaction routes.")
-                else:
-                    print("\nThermodynamic restrictions")
-                    print("--------------------------")
-                    for restriction in restrictions:
-                        print("{" + ", ".join(restriction) + "}")
+            self._print_model_info(
+                num_reactions=len(model.reactions),
+                num_species=len(model.species),
+                num_parameters=len(model.parameters),
+                show_restrictions=show_restrictions,
+            )
             return
 
         match_engine = self.match_engine
         match_engine.build()
         match_engine.render(model_dir, lang=lang)
-        print("Model information\n-----------------")
-        print(f"{len(match_engine.reactions):d} reactions")
-        print(f"{len(match_engine.species):d} species")
-        print(f"{len(match_engine.parameters):d} parameters")
-        if show_restrictions:
-            restrictions = self.restrictions
-            if len(restrictions) == 0:
-                print("No cyclic reaction routes.")
-            else:
-                print("\nThermodynamic restrictions")
-                print("--------------------------")
-                for restriction in restrictions:
-                    print("{" + ", ".join(restriction) + "}")
+        self._print_model_info(
+            num_reactions=len(match_engine.reactions),
+            num_species=len(match_engine.species),
+            num_parameters=len(match_engine.parameters),
+            show_restrictions=show_restrictions,
+        )
 
     def to_markdown(self, num_reactions: Optional[int] = None, savedir: str = "markdown") -> None:
         """
@@ -314,6 +313,30 @@ class Text2Model:
             len(self.match_engine.reactions) if num_reactions is None else num_reactions,
             savedir,
         )
+
+    def _parse_register_word(self, terminology: Dict[str, List[str]]) -> None:
+        """Register user-defined rule words for the parsing engine."""
+        registry = self._registry
+        to_register: Dict[str, List[str]] = {}
+        for rule, words in terminology.items():
+            if registry.get_type(rule) is None:
+                # skip rules the parsing engine doesn't know
+                continue
+            for word in words:
+                existing = registry.get(word)
+                if existing is not None:
+                    if existing.name != rule:
+                        raise ValueError(
+                            f"Cannot supply '{word}' to '{rule}': the word is "
+                            f"already registered for the rule '{existing.name}'."
+                        )
+                    continue
+                to_register.setdefault(rule, []).append(word)
+        if to_register:
+            registry.register_word(to_register)
+
+        self._ir_model = None
+        self._restrictions = None
 
     def register_word(
         self,
@@ -369,47 +392,9 @@ class Text2Model:
         if terminology is None:
             terminology = {}
         if self.engine == "parse":
-            registry = self._registry
-            to_register: Dict[str, List[str]] = {}
-            for rule, words in terminology.items():
-                if registry.get_type(rule) is None:
-                    # skip rules the parsing engine doesn't know
-                    continue
-                for word in words:
-                    existing = registry.get(word)
-                    if existing is not None:
-                        if existing.name != rule:
-                            raise ValueError(
-                                f"Cannot supply '{word}' to '{rule}': the word is "
-                                f"already registered for the rule '{existing.name}'."
-                            )
-                        continue
-                    to_register.setdefault(rule, []).append(word)
-            if to_register:
-                registry.register_word(to_register)
-
-            self._ir_model = None
-            self._restrictions = None
+            self._parse_register_word(terminology)
             return
-
-        rule_words = self.match_engine.rule_words
-        for rxn_rule in terminology.keys():
-            assert isinstance(rxn_rule, str)
-            if rxn_rule not in rule_words.keys():
-                raise ValueError(
-                    f"{rxn_rule} is not defined in reaction_rules.\n"
-                    f"Choose a reaction rule from {', '.join(map(str, rule_words.keys()))}"
-                )
-            for my_word in terminology[rxn_rule]:
-                assert isinstance(my_word, str)
-                for rule, words in rule_words.items():
-                    for registered_word in words:
-                        if " " + my_word in registered_word and registered_word in " " + my_word:
-                            raise NameError(
-                                f"Cannot supply '{my_word}' to '{rxn_rule}'. "
-                                f"Currently, it is used in the rule: {rule}"
-                            )
-                rule_words[rxn_rule].append(" " + my_word)
+        self.match_engine.register_user_rule_words(terminology)
 
     def adjacency_matrix(self, modifiers_as_edges: bool = True) -> np.ndarray:
         """Build a directed adjacency matrix for the model's species network.
@@ -433,18 +418,7 @@ class Text2Model:
         """
         if self.engine == "parse":
             return self.model.adjacency_matrix(modifiers_as_edges=modifiers_as_edges)
-
-        num_species = len(self.species)
-        adj_matrix = np.zeros((num_species, num_species))
-        indx = {species: num for num, species in enumerate(self.species)}
-        for reaction in self.match_engine.kinetics:
-            for product in reaction.products:
-                for reactant in reaction.reactants:
-                    adj_matrix[indx[product], indx[reactant]] = 1
-                if modifiers_as_edges:
-                    for modifier in reaction.modifiers:
-                        adj_matrix[indx[product], indx[modifier]] = 1
-        return adj_matrix
+        return self.match_engine.adjacency_matrix(modifiers_as_edges=modifiers_as_edges)
 
     @property
     def graph(self):

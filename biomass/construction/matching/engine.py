@@ -2,6 +2,9 @@ import os
 from dataclasses import dataclass
 from typing import Literal
 
+import numpy as np
+from scipy.sparse import csr_matrix, lil_matrix
+
 from .reaction_rules import ReactionRules
 from .render import MatchTemplateRenderer
 
@@ -47,3 +50,29 @@ class MatchEngine(ReactionRules, MatchTemplateRenderer):
         self._update_observable()
         if self.lang == "julia":
             self._update_problem()
+
+    def adjacency_matrix(self, modifiers_as_edges: bool = True) -> np.ndarray:
+        """Directed adjacency matrix (rows = destination, cols = source)."""
+        num_species = len(self.species)
+        adj_matrix = np.zeros((num_species, num_species))
+        indx = {species: num for num, species in enumerate(self.species)}
+        for reaction in self.kinetics:
+            for product in reaction.products:
+                for reactant in reaction.reactants:
+                    adj_matrix[indx[product], indx[reactant]] = 1
+                if modifiers_as_edges:
+                    for modifier in reaction.modifiers:
+                        adj_matrix[indx[product], indx[modifier]] = 1
+        return adj_matrix
+
+    def stoichiometry_matrix(self) -> csr_matrix:
+        """Species x reactions stoichiometry matrix."""
+        sm = lil_matrix((len(self.species), len(self.kinetics)), dtype="int")
+        for i, reaction in enumerate(self.kinetics):
+            for r in reaction.reactants:
+                sm[self.species.index(r), i] -= 1
+            for p in reaction.products:
+                sm[self.species.index(p), i] += 1
+        fixed = [self.species.index(fs) for fs in self.fixed_species]
+        sm[fixed, :] = 0
+        return sm.tocsr()
