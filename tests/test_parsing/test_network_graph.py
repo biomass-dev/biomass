@@ -21,7 +21,7 @@ def edge_set(adj, species):
 class TestText2ModelAdjacencyMatrix:
     def test_binding_edges(self, workdir):
         tm = Text2Model("model.txt")
-        tm.create_ode()
+        tm.match_engine.create_ode()
         m = tm.adjacency_matrix()
         names = tm.species
         i_ab, i_a, i_b = names.index("AB"), names.index("A"), names.index("B")
@@ -35,7 +35,7 @@ class TestText2ModelAdjacencyMatrix:
         text = "A + B <--> AB\nE phosphorylates S --> PS"
         write_model(text)
         tm = Text2Model("model.txt")
-        tm.create_ode()
+        tm.match_engine.create_ode()
         m_leg = tm.adjacency_matrix()
         legs = edge_set(m_leg, tm.species)
 
@@ -66,7 +66,7 @@ class TestBuildGraph:
 
     def test_text2model_graph_uses_build_graph(self, workdir, pgv):
         tm = Text2Model("model.txt")
-        tm.create_ode()
+        tm.match_engine.create_ode()
         graph = tm.graph
         assert set(graph.nodes()) == {"A", "B", "AB"}
         edges = {tuple(e) for e in graph.edges()}

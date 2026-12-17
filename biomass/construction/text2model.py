@@ -127,13 +127,13 @@ class Text2Model:
                 self._stoichiometry_matrix = self.model.stoichiometry_matrix()
                 return self._stoichiometry_matrix
 
-            sm = lil_matrix((len(self.species), len(self.kinetics)), dtype="int")
-            for i, reaction in enumerate(self.kinetics):
+            sm = lil_matrix((len(self.species), len(self.match_engine.kinetics)), dtype="int")
+            for i, reaction in enumerate(self.match_engine.kinetics):
                 for r in reaction.reactants:
                     sm[self.species.index(r), i] -= 1
                 for p in reaction.products:
                     sm[self.species.index(p), i] += 1
-            fixed = [self.species.index(fs) for fs in self.fixed_species]
+            fixed = [self.species.index(fs) for fs in self.match_engine.fixed_species]
             sm[fixed, :] = 0
             self._stoichiometry_matrix = sm.tocsr()
         return self._stoichiometry_matrix
@@ -269,14 +269,6 @@ class Text2Model:
                 for restriction in restrictions:
                     print("{" + ", ".join(restriction) + "}")
 
-    def __getattr__(self, item: str):
-        """Forward legacy matcher attributes (reactions, species, create_ode,
-        register_word targets, rule_words, find_cyclic_reaction_routes, ...)
-        to the lazily-built match engine."""
-        if item.startswith("_"):
-            raise AttributeError(item)
-        return getattr(object.__getattribute__(self, "match_engine"), item)
-
     def to_markdown(self, num_reactions: Optional[int] = None, savedir: str = "markdown") -> None:
         """
         Create markdown table describing differential equations.
@@ -400,7 +392,7 @@ class Text2Model:
             self._restrictions = None
             return
 
-        rule_words = self.rule_words
+        rule_words = self.match_engine.rule_words
         for rxn_rule in terminology.keys():
             assert isinstance(rxn_rule, str)
             if rxn_rule not in rule_words.keys():
@@ -445,7 +437,7 @@ class Text2Model:
         num_species = len(self.species)
         adj_matrix = np.zeros((num_species, num_species))
         indx = {species: num for num, species in enumerate(self.species)}
-        for reaction in self.kinetics:
+        for reaction in self.match_engine.kinetics:
             for product in reaction.products:
                 for reactant in reaction.reactants:
                     adj_matrix[indx[product], indx[reactant]] = 1
