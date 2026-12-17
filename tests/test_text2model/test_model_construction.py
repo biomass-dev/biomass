@@ -120,7 +120,7 @@ def test_text2markdown():
                 )
             )
             mm_kinetics.register_word({"dissociate": ["releases"]})
-            mm_kinetics.to_markdown(num_reactions=2)
+            mm_kinetics.to_markdown()
         elif model == "Kholodenko1999":
             mapk_cascade = Text2Model(
                 os.path.join(
@@ -129,10 +129,21 @@ def test_text2markdown():
                     f"{model}.txt",
                 )
             )
-            mapk_cascade.to_markdown(num_reactions=25)
+            mapk_cascade.to_markdown()
         assert os.path.isfile(os.path.join("markdown", model, "rate.md"))
         assert os.path.isfile(os.path.join("markdown", model, "diffeq.md"))
         shutil.rmtree("markdown")
+
+
+def test_text2markdown_rxn_directive():
+    # the ``@rxn`` prefix must not reach the description column (stripped via ``removeprefix``)
+    t2m = Text2Model(os.path.join(os.path.dirname(__file__), "text_files", "fos_model.txt"))
+    with pytest.warns(DeprecationWarning, match=r"num_reactions is deprecated"):
+        t2m.to_markdown(num_reactions=6)
+    rate = os.path.join("markdown", "fos_model", "rate.md")
+    with open(rate) as f:
+        assert "|1|ERKc --> pERKc|" in f.read()
+    shutil.rmtree("markdown")
 
 
 def test_julia_models():

@@ -659,3 +659,85 @@ class MatchTemplateRenderer:
             mode="w",
         ) as f:
             f.write("\n".join(jl.PROBLEM.splitlines()))
+
+    def to_markdown(self, num_reactions: int, savedir: str = "markdown") -> None:
+        """Write the markdown rate / differential-equation tables.
+
+        Expects the matcher state to be populated (the caller runs
+        :meth:`ReactionRules.create_ode`)
+        """
+        os.makedirs(os.path.join(savedir, f"{self.name.split(os.sep)[-1]}"), exist_ok=True)
+        with open(self.input_txt, encoding="utf-8") as f:
+            lines = f.readlines()
+        for num, line in enumerate(lines):
+            if num_reactions <= num:
+                break
+            else:
+                rate_equation_formatted = f"{self.reactions[num]}".split("=")[1].strip()
+                for p_names in self.parameters:
+                    if f" ** x[C.{p_names.strip()}]" in f"{self.reactions[num]}":
+                        # Hill coefficients
+                        rate_equation_formatted = rate_equation_formatted.replace(
+                            f" ** x[C.{p_names.strip()}]",
+                            f"<sup>{p_names.strip()}</sup>".replace(
+                                f"{num + 1:d}", f"<sub>{num + 1:d}</sub>"
+                            ),
+                        )
+                    elif f"x[C.{p_names.strip()}]" in f"{self.reactions[num]}":
+                        # Others
+                        rate_equation_formatted = rate_equation_formatted.replace(
+                            f"x[C.{p_names.strip()}]",
+                            f"{p_names.strip()}".replace(
+                                f"{num + 1:d}", f"<sub>{num + 1:d}</sub>"
+                            ),
+                        )
+                reaction = line.split("|")[0].rstrip()
+                if reaction.startswith("@rxn "):
+                    reaction = reaction.removeprefix("@rxn ").split(":")[0].strip()
+                lines[num] = (
+                    f"|{num + 1:d}|"
+                    + reaction
+                    + f"|{rate_equation_formatted.replace('*', '·').replace('y[V.', '[')}|"
+                    + "\n"
+                )
+        with open(
+            os.path.join(savedir, f"{self.name.split(os.sep)[-1]}", "rate.md"),
+            encoding="utf-8",
+            mode="w",
+        ) as f:
+            f.writelines(
+                [
+                    "|No.|Description|Rate|\n|---|-----------|----|\n",
+                    *lines[:num_reactions],
+                ]
+            )
+        # Differential equation
+        differential_equations_formatted = [
+            eq.replace("*", "·") for eq in self.differential_equations
+        ]
+        for i, eq in enumerate(differential_equations_formatted):
+            for s_name in self.species:
+                if f"dydt[V.{s_name.strip()}]" in eq:
+                    eq = eq.replace(
+                        f"dydt[V.{s_name.strip()}]",
+                        f"|{i + 1:d}|d[{s_name.strip()}]/dt",
+                    )
+                    break
+            for num in range(num_reactions):
+                if f"v[{num + 1:d}]" in eq:
+                    eq = eq.replace(
+                        f"v[{num + 1:d}]",
+                        f"_v_ <sub>{num + 1:d}</sub>",
+                    )
+            differential_equations_formatted[i] = eq + "|\n"
+        with open(
+            os.path.join(savedir, f"{self.name.split(os.sep)[-1]}", "diffeq.md"),
+            encoding="utf-8",
+            mode="w",
+        ) as f:
+            f.writelines(
+                [
+                    "|No.|Differential equations|\n|---|----------------------|\n",
+                    *differential_equations_formatted,
+                ]
+            )

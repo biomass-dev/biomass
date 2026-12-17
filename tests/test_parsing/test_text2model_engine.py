@@ -288,6 +288,14 @@ class TestDialectGaps:
         assert (workdir / "model" / "ode.py").is_file()
 
 
+class TestToMarkdownDelegation:
+    def test_parse_engine_writes_single_markdown_file(self, workdir):
+        (workdir / "model.txt").write_text("@rxn A --> B: p[k1] * u[A] | k1=2\n")
+        Text2Model("model.txt", engine="parse").to_markdown()
+        assert (workdir / "markdown" / "model.md").is_file()
+        assert not (workdir / "markdown" / "model").is_dir()
+
+
 class TestReactionView:
     def test_view_renders_flux_lines(self, workdir):
         t2m = Text2Model("model.txt", engine="parse")

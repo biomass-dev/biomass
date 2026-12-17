@@ -277,99 +277,51 @@ class Text2Model:
             raise AttributeError(item)
         return getattr(object.__getattribute__(self, "match_engine"), item)
 
-    def to_markdown(self, num_reactions: int, savedir: str = "markdown") -> None:
+    def to_markdown(self, num_reactions: Optional[int] = None, savedir: str = "markdown") -> None:
         """
         Create markdown table describing differential equations.
 
         Parameters
         ----------
-        num_reactions : int
-            The number of rate equations in the model.
+        num_reactions : Optional[int]
+            Deprecated: the number of rate equations. Defaults to all reactions.
+            Ignored when ``engine="parse"``.
         savedir : str (default: "markdown")
             The directory name to save the output.
+
+        Notes
+        -----
+        Output layout depends on the engine. ``engine="match"`` writes
+        ``<savedir>/<name>/rate.md`` and ``<savedir>/<name>/diffeq.md``.
+        ``engine="parse"`` writes a single ``<savedir>/<name>.md`` via
+        :func:`~biomass.construction.parsing.render_model`.
 
         Examples
         --------
         >>> from biomass import Text2Model
-        >>> Text2Model("Kholodenko1999.txt").to_markdown(25)
+        >>> Text2Model("Kholodenko1999.txt").to_markdown()
 
         """
-        os.makedirs(os.path.join(savedir, f"{self.name.split(os.sep)[-1]}"), exist_ok=True)
-        self.create_ode()
-        with open(self.input_txt, encoding="utf-8") as f:
-            lines = f.readlines()
-        for num, line in enumerate(lines):
-            if num_reactions <= num:
-                break
-            else:
-                rate_equation_formatted = f"{self.reactions[num]}".split("=")[1].strip()
-                for p_names in self.parameters:
-                    if f" ** x[C.{p_names.strip()}]" in f"{self.reactions[num]}":
-                        # Hill coefficients
-                        rate_equation_formatted = rate_equation_formatted.replace(
-                            f" ** x[C.{p_names.strip()}]",
-                            f"<sup>{p_names.strip()}</sup>".replace(
-                                f"{num + 1:d}", f"<sub>{num + 1:d}</sub>"
-                            ),
-                        )
-                    elif f"x[C.{p_names.strip()}]" in f"{self.reactions[num]}":
-                        # Others
-                        rate_equation_formatted = rate_equation_formatted.replace(
-                            f"x[C.{p_names.strip()}]",
-                            f"{p_names.strip()}".replace(
-                                f"{num + 1:d}", f"<sub>{num + 1:d}</sub>"
-                            ),
-                        )
-                reaction = line.split("|")[0].rstrip()
-                if reaction.startswith("@rxn "):
-                    reaction = self._remove_prefix(reaction, "@rxn ").split(":")[0].strip()
-                lines[num] = (
-                    f"|{num + 1:d}|"
-                    + reaction
-                    + f"|{rate_equation_formatted.replace('*', '·').replace('y[V.', '[')}|"
-                    + "\n"
-                )
-        with open(
-            os.path.join(savedir, f"{self.name.split(os.sep)[-1]}", "rate.md"),
-            encoding="utf-8",
-            mode="w",
-        ) as f:
-            f.writelines(
-                [
-                    "|No.|Description|Rate|\n|---|-----------|----|\n",
-                    *lines[:num_reactions],
-                ]
+        if num_reactions is not None:
+            warnings.warn(
+                "num_reactions is deprecated; ignored when engine='parse'.",
+                DeprecationWarning,
+                stacklevel=2,
             )
-        # Differential equation
-        differential_equations_formatted = [
-            eq.replace("*", "·") for eq in self.differential_equations
-        ]
-        for i, eq in enumerate(differential_equations_formatted):
-            for s_name in self.species:
-                if f"dydt[V.{s_name.strip()}]" in eq:
-                    eq = eq.replace(
-                        f"dydt[V.{s_name.strip()}]",
-                        f"|{i + 1:d}|d[{s_name.strip()}]/dt",
-                    )
-                    break
-            for num in range(num_reactions):
-                if f"v[{num + 1:d}]" in eq:
-                    eq = eq.replace(
-                        f"v[{num + 1:d}]",
-                        f"_v_ <sub>{num + 1:d}</sub>",
-                    )
-            differential_equations_formatted[i] = eq + "|\n"
-        with open(
-            os.path.join(savedir, f"{self.name.split(os.sep)[-1]}", "diffeq.md"),
-            encoding="utf-8",
-            mode="w",
-        ) as f:
-            f.writelines(
-                [
-                    "|No.|Differential equations|\n|---|----------------------|\n",
-                    *differential_equations_formatted,
-                ]
+
+        if self.engine == "parse":
+            render_model(
+                self.model, os.path.join(savedir, os.path.basename(self.name)), lang="markdown"
             )
+            return
+
+        engine = self.match_engine
+        if len(engine.reactions) == 0:
+            engine.create_ode()
+        self.match_engine.to_markdown(
+            len(self.match_engine.reactions) if num_reactions is None else num_reactions,
+            savedir,
+        )
 
     def register_word(
         self,
