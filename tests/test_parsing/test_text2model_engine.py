@@ -3,9 +3,11 @@ import re
 import shutil
 import sys
 
+import numpy as np
 import pytest
 
 from biomass.construction import Text2Model
+from biomass.construction.params_io import export_fitted_params, read_params
 from biomass.construction.parsing.parser import ParseError
 from biomass.construction.parsing.reaction_types import DEFAULT_REGISTRY
 
@@ -311,3 +313,137 @@ class TestReactionView:
         ir_rxn = rxns.reaction(0)
         assert ir_rxn.rule == "bind"
         assert ir_rxn.parameters == ("kf1", "kr1")
+
+
+def _make_paramset(dir_path, generation, values, fitness):
+    """Fabricate out/<id>/{generation,fit_param<gen>,best_fitness}.npy."""
+    dir_path.mkdir(parents=True, exist_ok=True)
+    np.save(dir_path / "generation.npy", generation)
+    np.save(dir_path / f"fit_param{generation}.npy", np.asarray(values, dtype=float))
+    np.save(dir_path / "best_fitness.npy", np.asarray(fitness))
+
+
+class TestLoadParams:
+    def test_match_engine_raises(self, workdir):
+        with pytest.raises(RuntimeError, match="requires engine='parse'"):
+            Text2Model("model.txt").load_params({"kf1": 3.5})
+
+    def test_csv_source(self, workdir):
+        (workdir / "p.csv").write_text("parameter,value\nkf1,3.5\n")
+        t2m = Text2Model("model.txt", engine="parse")
+        t2m.load_params("p.csv")
+        assert t2m.model.parameters["kf1"].value == 3.5
+        t2m.convert()
+        assert "x[C.kf1] = 3.5" in (workdir / "model" / "ode.py").read_text()
+
+    def test_pathlike_source(self, workdir):
+        (workdir / "p.csv").write_text("parameter,value\nkf1,1.5\n")
+        t2m = Text2Model("model.txt", engine="parse")
+        t2m.load_params(workdir / "p.csv")
+        assert t2m.model.parameters["kf1"].value == 1.5
+
+    def test_mapping_source(self, workdir):
+        t2m = Text2Model("model.txt", engine="parse")
+        t2m.load_params({"kf1": 2.5})
+        assert t2m.model.parameters["kf1"].value == 2.5
+
+    def test_bare_sequence_warns_and_assigns(self, workdir):
+        t2m = Text2Model("model.txt", engine="parse")
+        names = t2m.model.parameter_names()
+        with pytest.warns(
+            UserWarning, match="Passing a bare array of parameter values is ambiguous"
+        ):
+            t2m.load_params([7.0, 8.0])
+        assert dict(zip(names, [7.0, 8.0])) == {n: t2m.model.parameters[n].value for n in names}
+
+    def test_numpy_array_warns_and_assigns(self, workdir):
+        t2m = Text2Model("model.txt", engine="parse")
+        names = t2m.model.parameter_names()
+        with pytest.warns(
+            UserWarning, match="Passing a bare array of parameter values is ambiguous"
+        ):
+            t2m.load_params(np.array([7.0, 8.0]))
+        assert dict(zip(names, [7.0, 8.0])) == {n: t2m.model.parameters[n].value for n in names}
+
+    def test_bare_sequence_length_mismatch(self, workdir):
+        t2m = Text2Model("model.txt", engine="parse")
+        with (
+            pytest.warns(UserWarning),
+            pytest.raises(ValueError, match="Expected 2 parameter values"),
+        ):
+            t2m.load_params([1.0])
+
+    def test_unknown_name_raises_and_ir_unchanged(self, workdir):
+        t2m = Text2Model("model.txt", engine="parse")
+        before = t2m.model.parameters["kf1"].value
+        with pytest.raises(ValueError, match="Unknown parameter name"):
+            t2m.load_params({"nope": 1.0})
+        assert t2m.model.parameters["kf1"].value == before  # no partial mutation
+
+    def test_wrong_type_raises_typeerror(self, workdir):
+        with pytest.raises(TypeError, match="source must be a path"):
+            Text2Model("model.txt", engine="parse").load_params(123)
+
+    def test_directory_best_and_index(self, workdir):
+        t2m = Text2Model("model.txt", engine="parse")
+        t2m.convert()
+        model_dir = workdir / "model"
+        names = list(t2m.model.parameter_names())
+        _make_paramset(model_dir / "out" / "0", 3, [1.0] * len(names), 5.0)
+        _make_paramset(model_dir / "out" / "1", 5, [2.0] * len(names), 1.0)
+
+        t2m.load_params(str(model_dir), nth_paramset="best")
+        assert all(t2m.model.parameters[n].value == 2.0 for n in names)
+
+        t2m.load_params(str(model_dir), nth_paramset=0)
+        assert all(t2m.model.parameters[n].value == 1.0 for n in names)
+
+    def test_pathlike_directory_source(self, workdir):
+        t2m = Text2Model("model.txt", engine="parse")
+        t2m.convert()
+        names = list(t2m.model.parameter_names())
+        _make_paramset(workdir / "model" / "out" / "0", 1, [1.0] * len(names), 0.1)
+        t2m.load_params(workdir / "model", nth_paramset=0)
+        assert all(t2m.model.parameters[n].value == 1.0 for n in names)
+
+    def test_directory_no_fitness_raises(self, workdir):
+        (workdir / "model" / "out" / "0").mkdir(parents=True)
+        with pytest.raises(FileNotFoundError, match="No best_fitness.npy"):
+            Text2Model("model.txt", engine="parse").load_params(str(workdir / "model"))
+
+    def test_short_fit_param_raises(self, workdir):
+        t2m = Text2Model("model.txt", engine="parse")
+        t2m.convert()
+        model_dir = workdir / "model"
+        _make_paramset(model_dir / "out" / "0", 1, [1.0], 0.1)
+        with pytest.raises(ValueError, match="expects 2 estimated parameters"):
+            t2m.load_params(str(model_dir))
+
+    def test_directory_without_estimated_params_raises(self, workdir):
+        t2m = Text2Model("model.txt", engine="parse")
+        # zero-valued parameters are rendered as commented-out idx_params entries
+        for param in t2m.model.parameters.values():
+            param.value = 0.0
+        t2m.convert()
+        _make_paramset(workdir / "model" / "out" / "0", 1, [], 0.0)
+        with pytest.raises(ValueError, match="no estimated parameters"):
+            t2m.load_params(str(workdir / "model"))
+
+    def test_directory_name_mismatch_raises(self, workdir):
+        (workdir / "other.txt").write_text("X phosphorylates Y --> pY | V=1, K=2\n")
+        Text2Model("other.txt", engine="parse").convert()
+        other_dir = workdir / "other"
+        _make_paramset(other_dir / "out" / "0", 1, [1.0, 2.0], 0.5)
+        with pytest.raises(ValueError, match="Unknown parameter name"):
+            Text2Model("model.txt", engine="parse").load_params(str(other_dir))
+
+    def test_export_fitted_params_roundtrip(self, workdir):
+        t2m = Text2Model("model.txt", engine="parse")
+        t2m.convert()
+        model_dir = workdir / "model"
+        names = list(t2m.model.parameter_names())
+        _make_paramset(model_dir / "out" / "0", 1, [3.0, 4.0], 0.1)
+        path = export_fitted_params(str(model_dir), savedir=str(workdir))
+        assert read_params(path) == dict(zip(names, [3.0, 4.0]))
+        t2m.load_params(path)
+        assert t2m.model.parameters[names[0]].value == 3.0

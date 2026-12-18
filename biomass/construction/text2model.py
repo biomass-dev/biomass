@@ -1,7 +1,7 @@
 import os
 import shutil
 import warnings
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Dict, List, Literal, Optional
 
 import numpy as np
@@ -9,6 +9,7 @@ from scipy.sparse import csr_matrix
 
 from ..analysis import network_graph
 from .matching.engine import MatchEngine
+from .params_io import read_optimized_params, read_params
 from .parsing import (
     DEFAULT_REGISTRY,
     ReactionTypeRegistry,
@@ -131,7 +132,10 @@ class Text2Model:
 
     @property
     def match_engine(self) -> MatchEngine:
-        """The regex/fuzzy-matching engine, or an error if the engine is not 'match'."""
+        """
+        The regex/fuzzy-matching engine, built lazily on first access.
+        Only available when ``engine="match"``; raises ``RuntimeError`` otherwise.
+        """
         if self.engine != "match":
             raise RuntimeError("The match engine is only available when engine='match'.")
         if self._match_engine is None:
@@ -142,13 +146,111 @@ class Text2Model:
 
     @property
     def model(self) -> Model:
-        """The parsed IR model (``engine="parse"`` only)."""
+        """
+        The intermediate representation of the model (``ir.Model``);
+        the source of truth for the model's species, parameters, and reactions.
+        Only available when ``engine="parse"``; raises ``RuntimeError`` otherwise.
+
+        Built lazily on first access and mutated in place by
+        :meth:`load_params`; ``convert()`` and future export methods always
+        render from the current IR state, so mutations are picked up
+        automatically.
+        """
         if self.engine != "parse":
             raise RuntimeError("The IR model is only available when engine='parse'.")
         if self._ir_model is None:
             with open(self.input_txt, encoding="utf-8") as f:
                 self._ir_model = analyze(parse(f.read(), registry=self._registry))
         return self._ir_model
+
+    def load_params(
+        self,
+        source: str | Mapping[str, float] | Sequence[float],
+        *,
+        nth_paramset: str | int = "best",
+    ) -> None:
+        """
+        Override parameter values in the model with values from a specified source.
+        Future calls to :meth:`convert` will render the model with these values.
+
+        Parameters
+        ----------
+        source : str | Mapping[str, float] | Sequence[float]
+            The source of parameter values:
+
+            - path to a CSV file with columns ``parameter,value``;
+              loads the parameter values from the file.
+            - path to an optimized biomass model directory containing
+              ``out/<paramset>/fit_param<generation>.npy`` and
+              ``out/<paramset>/best_fitness.npy``; loads the parameter set selected
+              by ``nth_paramset``.
+            - Mapping[str, float]: a dictionary of parameter names and values.
+            - Sequence[float]: a list or tuple of parameter values in the order of
+              ``model.parameter_names()``; deprecated and ambiguous, use a dict or CSV
+              file instead.
+
+        nth_paramset : str | int, default="best"
+            When ``source`` is a biomass model directory, which parameter set to load:
+
+            - "best": the parameter set with the best fitness score.
+            - int: the parameter set with the given index.
+
+        Raises
+        ------
+        RuntimeError
+            If ``engine="match"``.
+        ValueError
+            If the file contains names unknown to the model.
+
+        Examples
+        --------
+        >>> from biomass import Text2Model
+        >>> t2m = Text2Model("Kholodenko1999_2.txt", engine="parse")
+        >>> t2m.load_params("Kholodenko1999_2", nth_paramset="best")
+        >>> t2m.convert()
+        """
+        if self.engine != "parse":
+            raise RuntimeError(
+                "load_params() requires engine='parse': the match engine "
+                "renders parameter values through its own templates."
+            )
+        values = self._resolve_param_values(source, nth_paramset)
+        unknown = sorted(n for n in values if n not in self.model.parameters)
+        if unknown:
+            raise ValueError(f"Unknown parameter name(s): {', '.join(unknown)}.")
+        for name, value in values.items():
+            self.model.parameters[name].value = value
+
+    def _resolve_param_values(
+        self,
+        source: str | Mapping[str, float] | Sequence[float],
+        nth_paramset: str | int,
+    ) -> Dict[str, float]:
+        if isinstance(source, os.PathLike):
+            source = os.fspath(source)
+
+        if isinstance(source, str):
+            if os.path.isdir(source):
+                return read_optimized_params(source, nth_paramset)
+            return read_params(source)
+        if isinstance(source, Mapping):
+            return {str(k): float(v) for k, v in source.items()}
+        if isinstance(source, (Sequence, np.ndarray)):
+            warnings.warn(
+                "Passing a bare array of parameter values is ambiguous; "
+                "use a dict or .csv file instead. The order of parameters "
+                "in the array is model-dependent and may change in future releases.",
+                UserWarning,
+                stacklevel=2,
+            )
+            names = self.model.parameter_names()
+            if len(source) != len(names):
+                raise ValueError(f"Expected {len(names)} parameter values, got {len(source)}.")
+            return {name: float(value) for name, value in zip(names, source)}
+        raise TypeError(
+            "source must be a path (str or os.PathLike), mapping (dict), "
+            f"or sequence (list/tuple), got {type(source)}."
+        )
 
     @property
     def _registry(self) -> ReactionTypeRegistry:
