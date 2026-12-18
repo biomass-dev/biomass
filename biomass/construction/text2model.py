@@ -8,6 +8,7 @@ import numpy as np
 from scipy.sparse import csr_matrix
 
 from ..analysis import network_graph
+from ..dynamics.solver import get_steady_state
 from .matching.engine import MatchEngine
 from .params_io import read_optimized_params, read_params
 from .parsing import (
@@ -19,6 +20,7 @@ from .parsing import (
 )
 from .parsing.ir import Model
 from .parsing.printing import PYTHON_ALGEBRA, print_expr
+from .parsing.steady_state import make_rate_callable
 from .parsing.thermodynamics import find_cyclic_reaction_routes
 
 _LANG = Literal["python", "julia"]
@@ -251,6 +253,77 @@ class Text2Model:
             "source must be a path (str or os.PathLike), mapping (dict), "
             f"or sequence (list/tuple), got {type(source)}."
         )
+
+    def calc_steady_state(
+        self,
+        *,
+        integrator: Literal["vode", "zvode", "lsoda"] = "lsoda",
+        maximum_wait_time: float = 60.0,
+        allclose_kws: Optional[dict] = None,
+    ) -> List[float]:
+        """
+        Simulate the model until steady state and store the result as the
+        species' initial values in the IR (:attr:`model`).
+
+        Runs the model (via :func:`~biomass.dynamics.solver.get_steady_state`)
+        starting from the current initial conditions and writes the converged
+        state back into ``model.species[*].initial_value``. Because
+        :meth:`convert` always renders from the current IR state, a
+        subsequent :meth:`convert` emits the steady state as the model's
+        initial conditions.
+
+        Fixed species (``| fixed X=1``) and species with no reaction terms
+        have a zero derivative and keep their current initial value.
+
+        Parameters
+        ----------
+        integrator : str (default: 'lsoda')
+            ODE integrator passed to
+            :func:`~biomass.dynamics.solver.get_steady_state`.
+        maximum_wait_time : float (default: 60.0)
+            Longest wall-clock time to wait for the steady state.
+        allclose_kws : dict, optional
+            Keyword arguments for the steady-state convergence check
+            (``numpy.allclose``).
+
+        Returns
+        -------
+        steady_state : List[float]
+            Steady-state concentrations, in ``model.species_names()`` order.
+
+        Raises
+        ------
+        RuntimeError
+            If ``engine="match"`` or if the simulation fails (timeout or non-converged);
+            the model's initial values are not updated in this case.
+        """
+        if self.engine != "parse":
+            raise RuntimeError("calc_steady_state() requires engine='parse'.")
+        model = self.model
+        diffeq = make_rate_callable(model)
+        # constrained parameters take their source's value
+        line_of = {rid: line for line, rid in model.line_to_reaction.items()}
+        x = []
+        for param in model.parameters.values():
+            if param.constraint_reaction_id is not None:
+                param = model.parameters[
+                    f"{param.base_name}{line_of[param.constraint_reaction_id]}"
+                ]
+            x.append(param.value)
+        y0 = [model.species[name].initial_value for name in model.species_names()]
+        steady_state = get_steady_state(
+            diffeq,
+            y0,
+            tuple(x),
+            integrator=integrator,
+            maximum_wait_time=maximum_wait_time,
+            allclose_kws=allclose_kws,
+        )
+        if not steady_state:
+            raise RuntimeError("Steady-state simulation failed (timeout or non-converged).")
+        for name, value in zip(model.species_names(), steady_state):
+            model.species[name].initial_value = value
+        return steady_state
 
     @property
     def _registry(self) -> ReactionTypeRegistry:
