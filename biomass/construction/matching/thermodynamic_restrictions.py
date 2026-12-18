@@ -190,6 +190,9 @@ class ThermodynamicRestrictions(object):
         """
         Find cyclic pathways in a reaction network.
         """
+        self.restrictions = []
+        self._tree = {}
+        self._rxn_indices = {}
         complex_patterns = self._get_complex_patterns()
         _tree = {}
         for patterns in complex_patterns:

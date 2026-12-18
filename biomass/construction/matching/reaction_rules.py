@@ -2010,6 +2010,27 @@ class ReactionRules(ThermodynamicRestrictions):
         construct an ODE model.
 
         """
+        # clear the accumulators (except rule_words) so the method becomes idempotent.
+        for accumulator in (
+            "parameters",
+            "species",
+            "reactions",
+            "kinetics",
+            "differential_equations",
+            "obs_desc",
+            "param_info",
+            "init_info",
+            "param_constraints",
+            "param_excluded",
+            "fixed_species",
+            "sim_tspan",
+            "sim_conditions",
+            # inherited from ThermodynamicRestrictions
+            "complex_formations",
+        ):
+            setattr(self, accumulator, [])
+        self.sim_unperturbed = ""
+
         with open(self.input_txt, encoding="utf-8") as f:
             lines = f.readlines()
         for line_num, line in enumerate(lines, start=1):
