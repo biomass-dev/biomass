@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from biomass.construction import Text2Model
-from biomass.construction.params_io import export_fitted_params, read_params
+from biomass.construction.io import export_fitted_params, read_params
 from biomass.construction.parsing.parser import ParseError
 from biomass.construction.parsing.reaction_types import DEFAULT_REGISTRY
 
@@ -447,3 +447,45 @@ class TestLoadParams:
         assert read_params(path) == dict(zip(names, [3.0, 4.0]))
         t2m.load_params(path)
         assert t2m.model.parameters[names[0]].value == 3.0
+
+
+class TestFittingData:
+    @pytest.fixture
+    def model_with_obs(self, workdir, write_model):
+        write_model(
+            "A translocates to C (0.9, 0.1) <--> B | kf=1, kr=2\n"
+            "@obs Total: u[A] + u[B]\n"
+            "@sim tspan: [0, 50]\n"
+            "@sim condition c1: init[A] = 1.5; p[kf1] = 2.5\n"
+        )
+        return workdir
+
+    def test_accepts_path_like(self, model_with_obs):
+        (model_with_obs / "data.csv").write_text(
+            "condition,observable,time,value\nc1,Total,0,1.0\n"
+        )
+        Text2Model("model.txt", engine="parse").convert(fitting_data=model_with_obs / "data.csv")
+        text = (model_with_obs / "model" / "observable.py").read_text()
+        assert "'c1': [0]" in text
+
+    def test_missing_file_rejected(self, model_with_obs):
+        with pytest.raises(FileNotFoundError, match="does not exist"):
+            Text2Model("model.txt", engine="parse").convert(fitting_data="foo.csv")
+
+    def test_convert_injects_data(self, model_with_obs):
+        (model_with_obs / "data.csv").write_text(
+            "condition,observable,time,value\n" "c1,Total,0,1.0\n" "c1,Total,10,2.5\n"
+        )
+        Text2Model("model.txt", engine="parse").convert(fitting_data="data.csv")
+        text = (model_with_obs / "model" / "observable.py").read_text()
+        assert "'c1': [0, 10]" in text
+
+    def test_unknown_observable_rejected(self, model_with_obs):
+        (model_with_obs / "bad.csv").write_text("condition,observable,time,value\nc1,Nope,0,1.0\n")
+        with pytest.raises(ValueError, match="Unknown observable"):
+            Text2Model("model.txt", engine="parse").convert(fitting_data="bad.csv")
+
+    def test_match_engine_rejects_data(self, workdir):
+        (workdir / "data.csv").write_text("condition,observable,time,value\nc1,Total,0,1.0\n")
+        with pytest.raises(RuntimeError, match="engine='parse'"):
+            Text2Model("model.txt").convert(fitting_data="data.csv")

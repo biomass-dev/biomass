@@ -30,7 +30,7 @@ end
 function diff_sim_and_exp(
     sim_matrix::Matrix{Float64},
     exp_dict::Dict{String,Array{Float64,1}},
-    exp_timepoint::Vector{Float64},
+    exp_timepoint::Dict{String,Vector{Float64}},
     conditions::Vector{String};
     sim_norm_max::Float64)::Tuple{Vector{Float64},Vector{Float64}}
     sim_result::Vector{Float64} = []
@@ -38,7 +38,7 @@ function diff_sim_and_exp(
 
     for (idx, condition) in enumerate(conditions)
         if condition in keys(exp_dict)
-            append!(sim_result, sim_matrix[idx, Int.(exp_timepoint .+ 1)])
+            append!(sim_result, sim_matrix[idx, Int.(exp_timepoint[condition] .+ 1)])
             append!(exp_result, exp_dict[condition])
         end
     end

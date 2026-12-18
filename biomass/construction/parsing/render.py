@@ -13,6 +13,7 @@ from pathlib import Path
 
 import jinja2
 
+from ..io.fitting_data import FittingData, validate_error_columns
 from . import ir
 from .printing import (
     JULIA_ALGEBRA,
@@ -45,8 +46,8 @@ class Target:
     noop: str  # empty-body statement for conditions
     templates: tuple[str, ...]
     static_files: tuple[Path, ...]
-    # (model, target) -> {template name: jinja context}
-    context: Callable[[ir.Model, "Target"], dict[str, dict]]
+    # (model, target, fitting_data) -> {template name: jinja context}
+    context: Callable[[ir.Model, "Target", FittingData | None], dict[str, dict]]
     output_suffix: str | None = None  # optional suffix for single-file targets (e.g. ".md")
 
 
@@ -148,8 +149,87 @@ def _shared(model: ir.Model, target: Target) -> dict[str, list[str]]:
     }
 
 
-def _python_context(model: ir.Model, target: Target) -> dict[str, dict]:
+def _sorted_series(data: FittingData, obs_name: str) -> list[tuple[str, list]]:
+    """(condition, points) pairs for one observable, sorted by condition name
+    for deterministic output."""
+    return sorted(
+        ((cond, pts) for (obs, cond), pts in data.points.items() if obs == obs_name),
+        key=lambda pair: pair[0],
+    )
+
+
+def _time_index(time: float, t0: int) -> int:
+    """Convert a CSV time to a simulation-grid index, raising if the time is off-grid."""
+    offset = time - t0
+    if abs(offset - round(offset)) > 1e-9:
+        raise ValueError(
+            f"Fitting data time {time} is off the simulation grid "
+            f"(tspan starts at {t0} with step 1)."
+        )
+    return int(round(offset))
+
+
+def _python_data_blocks(model: ir.Model, data: FittingData | None) -> list[dict]:
+    t0 = int(model.simulation.tspan[0])
+    blocks = []
+    for obs_name in model.observables:
+        series = _sorted_series(data, obs_name) if data else []
+        if not series:
+            continue
+        blocks.append(
+            {
+                "name": obs_name,
+                "has_errors": all(p.error is not None for _, pts in series for p in pts),
+                "series": [
+                    {
+                        "condition": cond,
+                        "values": [format_num(p.value) for p in pts],
+                        "errors": [
+                            format_num(p.error if p.error is not None else 0.0) for p in pts
+                        ],
+                        "timepoints": [_time_index(p.time, t0) for p in pts],
+                    }
+                    for cond, pts in series
+                ],
+            }
+        )
+    return blocks
+
+
+def _julia_data_blocks(model: ir.Model, data: FittingData | None) -> list[dict]:
+    t_start = model.simulation.tspan[0]
+    obs_names = list(model.observables)
+    blocks = []
+    for obs_name in obs_names:
+        series = _sorted_series(data, obs_name) if data else []
+        if not series:
+            continue
+        blocks.append(
+            {
+                "name": obs_name,
+                "slot": obs_names.index(obs_name) + 1,
+                "has_errors": all(p.error is not None for _, pts in series for p in pts),
+                "series": [
+                    {
+                        "condition": cond,
+                        "values": [format_num(p.value) for p in pts],
+                        "errors": [
+                            format_num(p.error if p.error is not None else 0.0) for p in pts
+                        ],
+                        "timepoints": [format_num(p.time - t_start) for p in pts],
+                    }
+                    for cond, pts in series
+                ],
+            }
+        )
+    return blocks
+
+
+def _python_context(
+    model: ir.Model, target: Target, fitting_data: FittingData | None = None
+) -> dict[str, dict]:
     context = _shared(model, target)
+    data_blocks = _python_data_blocks(model, fitting_data)
     tspan = model.simulation.tspan
     return {
         "name2idx/parameters.py.j2": {"names": context["param_names"]},
@@ -170,14 +250,19 @@ def _python_context(model: ir.Model, target: Target) -> dict[str, dict]:
             "tspan": (int(tspan[0]), int(tspan[1])),
             "conditions": context["conditions"],
             "observables": context["observables"],
+            "data_observables": data_blocks,
         },
     }
 
 
-def _julia_context(model: ir.Model, target: Target) -> dict[str, dict]:
+def _julia_context(
+    model: ir.Model, target: Target, fitting_data: FittingData | None = None
+) -> dict[str, dict]:
     context = _shared(model, target)
+    data_blocks = _julia_data_blocks(model, fitting_data)
     tspan = model.simulation.tspan
     return {
+        "experimental_data.jl.j2": {"data_observables": data_blocks},
         "name2idx/parameters.jl.j2": {"names": context["param_names"]},
         "name2idx/species.jl.j2": {"names": context["species_names"]},
         "ode.jl.j2": {
@@ -202,7 +287,9 @@ def _julia_context(model: ir.Model, target: Target) -> dict[str, dict]:
     }
 
 
-def _markdown_context(model: ir.Model, target: Target) -> dict[str, dict]:
+def _markdown_context(
+    model: ir.Model, target: Target, fitting_data: FittingData | None = None
+) -> dict[str, dict]:
     context = _shared(model, target)
     return {
         "model.md.j2": {
@@ -250,6 +337,7 @@ JULIA = Target(
     observable_algebra=JULIA_OBSERVABLE_ALGEBRA,
     noop="# pass",
     templates=(
+        "experimental_data.jl.j2",
         "name2idx/parameters.jl.j2",
         "name2idx/species.jl.j2",
         "ode.jl.j2",
@@ -257,10 +345,7 @@ JULIA = Target(
         "simulation.jl.j2",
         "search_param.jl.j2",
     ),
-    static_files=(
-        Path("experimental_data.jl"),
-        Path("problem.jl"),
-    ),
+    static_files=(Path("problem.jl"),),
     context=_julia_context,
 )
 
@@ -295,7 +380,34 @@ def _render_into(
     out_path.write_text(env.get_template(template_name).render(**context), encoding="utf-8")
 
 
-def render_model(model: ir.Model, dest: str, lang: str = "python") -> None:
+def _validate_fitting_data(model: ir.Model, data: FittingData) -> None:
+    validate_error_columns(data)
+    t0, t1 = model.simulation.tspan
+    conditions = set(model.simulation.conditions) or {"control"}
+    for (obs_name, condition), points in data.points.items():
+        if obs_name not in model.observables:
+            raise ValueError(f"Unknown observable in fitting data: {obs_name!r}")
+        if condition not in conditions:
+            raise ValueError(f"Unknown condition in fitting data: {condition!r}")
+        times = [p.time for p in points]
+        if any(b <= a for a, b in zip(times, times[1:])):
+            raise ValueError(
+                f"Time points for ({obs_name!r}, {condition!r}) must be strictly increasing"
+            )
+        if not all(t0 <= t <= t1 for t in times):
+            raise ValueError(
+                f"Time points for ({obs_name!r}, {condition!r}) must lie within tspan ({t0}, {t1})"
+            )
+        if any(abs(t - round(t)) > 1e-9 for t in times):
+            raise ValueError(
+                f"Time points for ({obs_name!r}, {condition!r}) must lie on the "
+                "simulation grid (integer offsets from tspan start)."
+            )
+
+
+def render_model(
+    model: ir.Model, dest: str, lang: str = "python", fitting_data: FittingData | None = None
+) -> None:
     """Render an analyzed model to Python, Julia, Markdown, or SBML.
 
     Parameters
@@ -313,11 +425,20 @@ def render_model(model: ir.Model, dest: str, lang: str = "python") -> None:
         * ``"julia"``: A model directory for BioMASS.jl.
         * ``"markdown"``: A Markdown file containing reactions and differential equations.
         * ``"sbml"``: A directory of SBML Level 3 Version 2 documents, one per condition.
+    fitting_data : FittingData, optional
+        Experimental data to include in the rendered model. Only used for Python and Julia targets.
 
     Raises
     ------
     ValueError
-        If ``lang`` is not supported.
+        If ``lang`` is not supported, or if ``fitting_data`` is
+        inconsistent with the model. The latter includes:
+
+        - an unknown observable or condition
+        - an observable that mixes rows with and without an error value
+        - time points that are not strictly increasing, that lie outside
+          ``tspan``, or that fall off the simulation grid (integer offsets
+          from the ``tspan`` start)
 
     Warnings
     --------
@@ -354,6 +475,9 @@ def render_model(model: ir.Model, dest: str, lang: str = "python") -> None:
             (dest_path / f"{stem}.xml").write_text(xml, encoding="utf-8")
         return
 
+    if fitting_data is not None and lang in ("python", "julia"):
+        _validate_fitting_data(model, fitting_data)
+
     target = TARGETS[lang]
 
     single_file = target.output_suffix is not None
@@ -361,7 +485,7 @@ def render_model(model: ir.Model, dest: str, lang: str = "python") -> None:
         dest_path = dest_path.with_suffix(target.output_suffix)
 
     env = _jinja_env(target)
-    contexts = target.context(model, target)
+    contexts = target.context(model, target, fitting_data)
     for template_name in target.templates:
         _render_into(
             env, template_name, dest_path, single_file=single_file, **contexts[template_name]

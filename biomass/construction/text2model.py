@@ -10,8 +10,8 @@ from scipy.sparse import csr_matrix
 
 from ..analysis import network_graph
 from ..dynamics.solver import get_steady_state
+from .io import read_fitting_data, read_optimized_params, read_params
 from .matching.engine import MatchEngine
-from .params_io import read_optimized_params, read_params
 from .parsing import (
     DEFAULT_REGISTRY,
     ReactionTypeRegistry,
@@ -390,6 +390,7 @@ class Text2Model:
         lang: Optional[_LANG] = _UNSET,
         show_restrictions: bool = False,
         overwrite: bool = False,
+        fitting_data: str | os.PathLike | None = None,
     ) -> None:
         """
         Convert text to a biomass-formatted model.
@@ -409,6 +410,15 @@ class Text2Model:
             constants along a cycle to be equal to 1.
         overwrite : bool (default: :obj:`False`)
             If :obj:`True`, the model folder will be overwritten.
+        fitting_data : str | os.PathLike, optional
+            Path to a CSV file containing experimental data for model fitting.
+            The CSV file must have the following columns:
+
+            - condition: The experimental condition (e.g., "EGF20nM").
+            - observable: The observable being measured (e.g., "Total_phosphorylated_Shc").
+            - time: The time point of the measurement.
+            - value: The measured value.
+            - error (optional): The measurement error.
 
         Examples
         --------
@@ -422,6 +432,15 @@ class Text2Model:
         elif lang not in ("python", "julia"):
             raise ValueError(f"lang must be either 'python' or 'julia', got {lang!r}.")
 
+        if fitting_data is not None:
+            if self.engine != "parse":
+                raise RuntimeError("convert(fitting_data=...) requires engine='parse'.")
+            if isinstance(fitting_data, os.PathLike):
+                fitting_data = os.fspath(fitting_data)
+            if not os.path.isfile(fitting_data):
+                raise FileNotFoundError(f"{fitting_data} does not exist.")
+            fitting_data = read_fitting_data(fitting_data)
+
         parent = os.path.dirname(self.input_txt)
         model_dir = os.path.join(parent, self.name)
         if lang == "julia":
@@ -431,7 +450,7 @@ class Text2Model:
 
         if self.engine == "parse":
             model = self.model
-            render_model(model, model_dir, lang=lang)
+            render_model(model, model_dir, lang=lang, fitting_data=fitting_data)
             self._print_model_info(
                 num_reactions=len(model.reactions),
                 num_species=len(model.species),

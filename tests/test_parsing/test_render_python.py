@@ -219,3 +219,116 @@ class TestFosModel:
 
         assert "x[C.kf53] = x[C.kf48]" in text
         assert "x[C.kr53] = x[C.kr48]" not in text
+
+
+class TestFittingDataRendering:
+    @pytest.fixture
+    def rendered(self, tmp_path, synthetic_model):
+        from biomass.construction.io.fitting_data import read_fitting_data
+
+        csv_path = tmp_path / "data.csv"
+        csv_path.write_text(
+            "condition,observable,time,value,error\n"
+            "c1,Total,0,1.0,0.1\n"
+            "c1,Total,10,2.5,0.2\n"
+            "c1,Total,30,0.5,0.05\n",
+            encoding="utf-8",
+        )
+        dest = tmp_path / "model"
+        render_model(
+            synthetic_model,
+            dest,
+            lang="python",
+            fitting_data=read_fitting_data(str(csv_path)),
+        )
+        return dest
+
+    def test_set_data_literals(self, rendered):
+        text = (rendered / "observable.py").read_text()
+        assert "self.experiments[self.obs_names.index('Total')] = {" in text
+        assert "'c1': [1.0, 2.5, 0.5]" in text
+        assert "self.error_bars[self.obs_names.index('Total')] = {" in text
+        assert "'c1': [0.1, 0.2, 0.05]" in text
+
+    def test_grid_index_timepoints(self, rendered):
+        # timepoints are simulation-grid indices (time - tspan[0]), as ints
+        text = (rendered / "observable.py").read_text()
+        assert "'c1': [0, 10, 30]" in text
+
+    def test_get_timepoint_executes(self, rendered, import_rendered):
+        mod = import_rendered(rendered, "observable")
+        obs = mod.Observable()
+        obs.set_data()
+        assert obs.experiments[obs.obs_names.index("Total")] == {"c1": [1.0, 2.5, 0.5]}
+        assert obs.error_bars[obs.obs_names.index("Total")] == {"c1": [0.1, 0.2, 0.05]}
+        assert obs.get_timepoint("Total") == {"c1": [0, 10, 30]}
+
+    def test_unknown_observable_falls_back(self, rendered, import_rendered):
+        mod = import_rendered(rendered, "observable")
+        obs = mod.Observable()
+        with pytest.raises(AssertionError):
+            obs.get_timepoint("NotAnObservable")
+
+    def test_no_data_renders_stub(self, tmp_path, synthetic_model, lang):
+        dest = tmp_path / "model"
+        render_model(synthetic_model, dest, lang=lang)
+        text = (dest / "observable.py").read_text()
+        assert "def set_data(self) -> None:\n        pass" in text
+
+    def test_partial_errors_rejected(self, tmp_path, synthetic_model):
+        from biomass.construction.io.fitting_data import FittingData, FittingDataPoint
+
+        data = FittingData(
+            columns=(),
+            points={
+                ("Total", "c1"): [
+                    FittingDataPoint(0.0, 1.0, 0.1),
+                    FittingDataPoint(10.0, 2.5),
+                ]
+            },
+        )
+        with pytest.raises(ValueError, match="mixes rows with and without"):
+            render_model(synthetic_model, tmp_path / "model", lang="python", fitting_data=data)
+
+    def test_nonzero_tspan_start(self, tmp_path, build_model):
+        from biomass.construction.io.fitting_data import read_fitting_data
+
+        model = build_model(
+            "A translocates to C (0.9, 0.1) <--> B | kf=1, kr=2\n"
+            "@obs Total: u[A] + u[B]\n"
+            "@sim tspan: [10, 60]\n"
+            "@sim condition c1: init[A] = 1.5; p[kf1] = 2.5\n"
+        )
+        csv_path = tmp_path / "data.csv"
+        # t=10 is tspan start; t=20 is grid index 10
+        csv_path.write_text(
+            "condition,observable,time,value\n" "c1,Total,10,1.0\n" "c1,Total,20,2.5\n",
+            encoding="utf-8",
+        )
+        dest = tmp_path / "model"
+        render_model(model, dest, lang="python", fitting_data=read_fitting_data(str(csv_path)))
+        text = (dest / "observable.py").read_text()
+        # grid indices are relative to tspan[0], not absolute times
+        assert "'c1': [0, 10]" in text
+        assert "'c1': [1.0, 2.5]" in text
+
+    def test_conditions_sorted_by_name(self, tmp_path, build_model):
+        from biomass.construction.io.fitting_data import read_fitting_data
+
+        model = build_model(
+            "A translocates to C (0.9, 0.1) <--> B | kf=1, kr=2\n"
+            "@obs Total: u[A] + u[B]\n"
+            "@sim tspan: [0, 50]\n"
+            "@sim condition c2: init[A] = 1.5; p[kf1] = 2.5\n"
+            "@sim condition c1: init[A] = 0.5; p[kf1] = 1.5\n"
+        )
+        csv_path = tmp_path / "data.csv"
+        csv_path.write_text(
+            "condition,observable,time,value\n" "c2,Total,0,2.0\n" "c1,Total,0,1.0\n",
+            encoding="utf-8",
+        )
+        dest = tmp_path / "model"
+        render_model(model, dest, lang="python", fitting_data=read_fitting_data(str(csv_path)))
+        text = (dest / "observable.py").read_text()
+        block = text.split("self.experiments[self.obs_names.index('Total')] = {")[1].split("}")[0]
+        assert block.index("'c1'") < block.index("'c2'")

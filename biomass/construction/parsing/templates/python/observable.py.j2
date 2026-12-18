@@ -91,9 +91,39 @@ class Observable(DifferentialEquation):
 {% endif %}
 
     def set_data(self) -> None:
+{% if data_observables %}
+{% for block in data_observables %}
+        self.experiments[self.obs_names.index('{{ block.name }}')] = {
+{% for s in block.series %}
+            '{{ s.condition }}': [{{ s['values'] | join(', ') }}],
+{% endfor %}
+        }
+{% if block.has_errors %}
+        self.error_bars[self.obs_names.index('{{ block.name }}')] = {
+{% for s in block.series %}
+            '{{ s.condition }}': [{{ s['errors'] | join(', ') }}],
+{% endfor %}
+        }
+{% endif %}
+{% endfor %}
+{% else %}
         pass
+{% endif %}
 
     def get_timepoint(self, obs_name: str) -> Dict[str, List[int]]:
+{% if data_observables %}
+        known = {
+{% for block in data_observables %}
+            '{{ block.name }}': {
+{% for s in block.series %}
+                '{{ s.condition }}': [{{ s['timepoints'] | join(', ') }}],
+{% endfor %}
+            },
+{% endfor %}
+        }
+        if obs_name in known:
+            return known[obs_name]
+{% endif %}
         if obs_name in self.obs_names:
             return {condition: [] for condition in self.conditions}
         assert False
