@@ -342,11 +342,13 @@ def render_model(model: ir.Model, dest: str, lang: str = "python") -> None:
         dest_path.mkdir(parents=True, exist_ok=True)
         conditions = model.simulation.conditions
 
+        model_name = dest_path.name or "model"
+
         for condition in conditions or [None]:
             stem = condition or "model"
             xml = emit_sbml(
                 model,
-                model_id=f"{model}_{stem}" if condition else "model",
+                model_id=f"{model_name}_{stem}" if condition else model_name,
                 condition=condition,
             )
             (dest_path / f"{stem}.xml").write_text(xml, encoding="utf-8")

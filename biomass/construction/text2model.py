@@ -2,6 +2,7 @@ import os
 import shutil
 import warnings
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Dict, List, Literal, Optional
 
 import numpy as np
@@ -21,7 +22,10 @@ from .parsing import (
 from .parsing.ir import Model
 from .parsing.printing import PYTHON_ALGEBRA, print_expr
 from .parsing.steady_state import make_rate_callable
-from .parsing.thermodynamics import find_cyclic_reaction_routes
+from .parsing.thermodynamics import (
+    check_duplicate_formations,
+    find_cyclic_reaction_routes,
+)
 
 _LANG = Literal["python", "julia"]
 
@@ -443,7 +447,12 @@ class Text2Model:
             show_restrictions=show_restrictions,
         )
 
-    def to_markdown(self, num_reactions: Optional[int] = None, savedir: str = "markdown") -> None:
+    def to_markdown(
+        self,
+        num_reactions: Optional[int] = None,
+        savedir: str = "markdown",
+        overwrite: bool = False,
+    ) -> None:
         """
         Create markdown table describing differential equations.
 
@@ -454,6 +463,8 @@ class Text2Model:
             Ignored when ``engine="parse"``.
         savedir : str (default: "markdown")
             The directory name to save the output.
+        overwrite : bool (default: :obj:`False`)
+            If :obj:`True`, the output folder will be overwritten.
 
         Notes
         -----
@@ -475,6 +486,9 @@ class Text2Model:
                 stacklevel=2,
             )
 
+        if overwrite and os.path.isdir(savedir):
+            shutil.rmtree(savedir)
+
         if self.engine == "parse":
             render_model(
                 self.model, os.path.join(savedir, os.path.basename(self.name)), lang="markdown"
@@ -488,6 +502,92 @@ class Text2Model:
             len(self.match_engine.reactions) if num_reactions is None else num_reactions,
             savedir,
         )
+
+    def to_sbml(
+        self,
+        savedir: str = "sbml",
+        *,
+        conditions: Optional[List[str]] = None,
+        overwrite: bool = False,
+    ) -> None:
+        """
+        Export the model as SBML Level 3 Version 2 documents.
+
+        Writes one XML file per exported simulation condition under ``savedir``
+        (parent directories are created as needed). Values set by :meth:`load_params` or
+        :meth:`calc_steady_state` are reflected in the export. Nothing is written if an
+        error is raised.
+
+        Parameters
+        ----------
+        savedir : str (default: "sbml")
+            The directory to write the SBML documents into.
+        conditions : List[str], optional
+            Which simulation conditions to export, by name (the names declared
+            with ``@sim condition ...``). If not specified, all conditions are
+            exported; if the model declares no conditions, a single
+            ``model.xml`` without initial assignments is written.
+        overwrite : bool (default: :obj:`False`)
+            If :obj:`True`, the output folder will be overwritten.
+
+        Raises
+        ------
+        RuntimeError
+            If ``engine="match"``.
+        ValueError
+            If any name in ``conditions`` is not a simulation condition of
+            the model.
+        DuplicateError
+            If two reactions form/break the same complex (a thermodynamic
+            restriction violation), mirroring :meth:`convert`.
+
+        Warnings
+        --------
+        This method is experimental and requires the optional dependency
+        ``python-libsbml``::
+
+            pip install "biomass[sbml]"
+
+        Examples
+        --------
+        >>> from biomass import Text2Model
+        >>> t2m = Text2Model("Kholodenko1999_2.txt", engine="parse")
+        >>> t2m.to_sbml("Kholodenko1999_2")          # one XML per simulation condition
+        >>> t2m.to_sbml("Kholodenko1999_2", conditions=["EGF20nM"])
+        """
+        if self.engine != "parse":
+            raise RuntimeError("to_sbml() requires engine='parse'.")
+
+        model = self.model
+        available_conditions = list(model.simulation.conditions.keys())
+        if conditions is None:
+            targets: List[Optional[str]] = available_conditions or [None]
+        else:
+            unknown = sorted({c for c in conditions if c not in available_conditions})
+            if unknown:
+                raise ValueError(
+                    f"Unknown condition(s): {', '.join(unknown)}. "
+                    f"Available conditions: {', '.join(available_conditions)}."
+                )
+            targets = list(conditions)
+
+        check_duplicate_formations(model)
+
+        from .parsing.render_sbml import emit_sbml
+
+        savedir_path = Path(savedir)
+        if overwrite and savedir_path.exists():
+            shutil.rmtree(savedir_path)
+        savedir_path.mkdir(parents=True, exist_ok=True)
+
+        for condition in targets:
+            stem = condition or "model"
+            xml = emit_sbml(
+                model,
+                model_id=f"{self.name}_{stem}" if condition else self.name,
+                condition=condition,
+            )
+            (savedir_path / f"{stem}.xml").write_text(xml, encoding="utf-8")
 
     def _parse_register_word(self, terminology: Dict[str, List[str]]) -> None:
         """Register user-defined rule words for the parsing engine."""

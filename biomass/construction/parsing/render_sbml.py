@@ -1,10 +1,16 @@
 import re
 from collections import Counter
 
-import libsbml
-
 from . import ir
 from .expr_algebra import fold
+
+try:
+    import libsbml
+except ImportError as e:
+    raise ImportError(
+        "SBML export requires the optional dependency `python-libsbml`. "
+        "Install it with `pip install 'biomass[sbml]'`."
+    ) from e
 
 _OPS = {
     "+": libsbml.AST_PLUS,
