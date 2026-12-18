@@ -116,7 +116,7 @@ class Text2Model:
         self.similarity_threshold = similarity_threshold
         self.lang = lang
         self.engine = engine
-        self.name = os.path.splitext(input_txt)[0]
+        self.name = os.path.splitext(os.path.basename(input_txt))[0]
         self._match_engine: Optional[MatchEngine] = None
         self._restrictions: Optional[List[List[str]]] = None
         self._stoichiometry_matrix = None
@@ -422,7 +422,10 @@ class Text2Model:
         elif lang not in ("python", "julia"):
             raise ValueError(f"lang must be either 'python' or 'julia', got {lang!r}.")
 
-        model_dir = f"{self.name}" if lang == "python" else f"{self.name}_jl"
+        parent = os.path.dirname(self.input_txt)
+        model_dir = os.path.join(parent, self.name)
+        if lang == "julia":
+            model_dir = f"{model_dir}_jl"
         if overwrite and os.path.isdir(model_dir):
             shutil.rmtree(model_dir)
 
@@ -490,9 +493,7 @@ class Text2Model:
             shutil.rmtree(savedir)
 
         if self.engine == "parse":
-            render_model(
-                self.model, os.path.join(savedir, os.path.basename(self.name)), lang="markdown"
-            )
+            render_model(self.model, os.path.join(savedir, self.name), lang="markdown")
             return
 
         engine = self.match_engine
@@ -500,7 +501,7 @@ class Text2Model:
             engine.create_ode()
         self.match_engine.to_markdown(
             len(self.match_engine.reactions) if num_reactions is None else num_reactions,
-            savedir,
+            os.path.join(savedir, self.name),
         )
 
     def to_sbml(

@@ -23,7 +23,8 @@ class MatchEngine(ReactionRules, MatchTemplateRenderer):
 
     def __post_init__(self) -> None:
         super().__post_init__()  # validates similarity_threshold in (0, 1)
-        self.name: str = os.path.splitext(self.input_txt)[0]
+        self.name: str = os.path.splitext(os.path.basename(self.input_txt))[0]
+        self.out_dir: str = ""  # set in render()
 
     def build(self) -> None:
         """Run the matcher: detect rules per line, then cyclic-restriction analysis."""
@@ -35,13 +36,14 @@ class MatchEngine(ReactionRules, MatchTemplateRenderer):
     ) -> None:
         """Write the model directory (template string surgery)."""
         self.lang = lang
+        self.out_dir = model_dir
         if lang == "python" and copy_template:
             import shutil
             from pathlib import Path
 
             shutil.copytree(Path(__file__).parent / "template", model_dir)
         else:
-            os.makedirs(os.path.join(f"{self.name}_jl", "name2idx"))
+            os.makedirs(os.path.join(model_dir, "name2idx"))
 
         self._update_parameters()
         self._update_species()

@@ -41,7 +41,7 @@ class MatchTemplateRenderer:
                     lines[line_num] += "]\n"
             with open(
                 os.path.join(
-                    f"{self.name}",
+                    self.out_dir,
                     "name2idx",
                     "parameters.py",
                 ),
@@ -62,7 +62,7 @@ class MatchTemplateRenderer:
                     lines[line_num] += "]\n"
             with open(
                 os.path.join(
-                    f"{self.name}_jl",
+                    self.out_dir,
                     "name2idx",
                     "parameters.jl",
                 ),
@@ -93,7 +93,7 @@ class MatchTemplateRenderer:
                     lines[line_num] += "]\n"
             with open(
                 os.path.join(
-                    f"{self.name}",
+                    self.out_dir,
                     "name2idx",
                     "species.py",
                 ),
@@ -114,7 +114,7 @@ class MatchTemplateRenderer:
                     lines[line_num] += "]\n"
             with open(
                 os.path.join(
-                    f"{self.name}_jl",
+                    self.out_dir,
                     "name2idx",
                     "species.jl",
                 ),
@@ -180,7 +180,7 @@ class MatchTemplateRenderer:
                         )
             with open(
                 os.path.join(
-                    f"{self.name}",
+                    self.out_dir,
                     "ode.py",
                 ),
                 encoding="utf-8",
@@ -202,7 +202,7 @@ class MatchTemplateRenderer:
                         + "\n\n"
                     )
             with open(
-                os.path.join(f"{self.name}", "reaction_network.py"),
+                os.path.join(self.out_dir, "reaction_network.py"),
                 encoding="utf-8",
                 mode="w",
             ) as f:
@@ -252,7 +252,7 @@ class MatchTemplateRenderer:
                         ).replace("y0[V.", "u0[V.")
             with open(
                 os.path.join(
-                    f"{self.name}_jl",
+                    self.out_dir,
                     "ode.jl",
                 ),
                 encoding="utf-8",
@@ -294,7 +294,7 @@ class MatchTemplateRenderer:
                         + "\n\n"
                     )
             with open(
-                os.path.join(f"{self.name}", "search_param.py"),
+                os.path.join(self.out_dir, "search_param.py"),
                 encoding="utf-8",
                 mode="w",
             ) as f:
@@ -326,7 +326,7 @@ class MatchTemplateRenderer:
                         + "\n"
                     ).replace("x[C.", "p[C.")
             with open(
-                os.path.join(f"{self.name}_jl", "search_param.jl"),
+                os.path.join(self.out_dir, "search_param.jl"),
                 encoding="utf-8",
                 mode="w",
             ) as f:
@@ -515,7 +515,7 @@ class MatchTemplateRenderer:
                             )
                             lines[line_num + 3] += "\n{}".format(4 * self.indentation + ")\n")
             with open(
-                os.path.join(f"{self.name}", "observable.py"),
+                os.path.join(self.out_dir, "observable.py"),
                 encoding="utf-8",
                 mode="w",
             ) as f:
@@ -539,7 +539,7 @@ class MatchTemplateRenderer:
                 )
                 lines[line_num + 1] += "]\n"
         with open(
-            os.path.join(f"{self.name}_jl", "observable.jl"),
+            os.path.join(self.out_dir, "observable.jl"),
             encoding="utf-8",
             mode="w",
         ) as f:
@@ -635,7 +635,7 @@ class MatchTemplateRenderer:
                     )
                     lines[line_num + 4] += "\n{}".format(4 * self.indentation + ")\n")
         with open(
-            os.path.join(f"{self.name}_jl", "simulation.jl"),
+            os.path.join(self.out_dir, "simulation.jl"),
             encoding="utf-8",
             mode="w",
         ) as f:
@@ -643,7 +643,7 @@ class MatchTemplateRenderer:
         # experimental_data.jl
         lines = jl.EXPERIMENTAL_DATA.splitlines()
         with open(
-            os.path.join(f"{self.name}_jl", "experimental_data.jl"),
+            os.path.join(self.out_dir, "experimental_data.jl"),
             encoding="utf-8",
             mode="w",
         ) as f:
@@ -654,7 +654,7 @@ class MatchTemplateRenderer:
         Write problem.jl (objective-function helpers for BioMASS.jl).
         """
         with open(
-            os.path.join(f"{self.name}_jl", "problem.jl"),
+            os.path.join(self.out_dir, "problem.jl"),
             encoding="utf-8",
             mode="w",
         ) as f:
@@ -666,7 +666,7 @@ class MatchTemplateRenderer:
         Expects the matcher state to be populated (the caller runs
         :meth:`ReactionRules.create_ode`)
         """
-        os.makedirs(os.path.join(savedir, f"{self.name.split(os.sep)[-1]}"), exist_ok=True)
+        os.makedirs(savedir, exist_ok=True)
         with open(self.input_txt, encoding="utf-8") as f:
             lines = f.readlines()
         for num, line in enumerate(lines):
@@ -701,7 +701,7 @@ class MatchTemplateRenderer:
                     + "\n"
                 )
         with open(
-            os.path.join(savedir, f"{self.name.split(os.sep)[-1]}", "rate.md"),
+            os.path.join(savedir, "rate.md"),
             encoding="utf-8",
             mode="w",
         ) as f:
@@ -731,7 +731,7 @@ class MatchTemplateRenderer:
                     )
             differential_equations_formatted[i] = eq + "|\n"
         with open(
-            os.path.join(savedir, f"{self.name.split(os.sep)[-1]}", "diffeq.md"),
+            os.path.join(savedir, "diffeq.md"),
             encoding="utf-8",
             mode="w",
         ) as f:
