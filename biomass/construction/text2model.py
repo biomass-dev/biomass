@@ -387,6 +387,7 @@ class Text2Model:
     def convert(
         self,
         *,
+        savedir: str | os.PathLike | None = None,
         lang: Optional[_LANG] = _UNSET,
         show_restrictions: bool = False,
         overwrite: bool = False,
@@ -397,6 +398,9 @@ class Text2Model:
 
         Parameters
         ----------
+        savedir : str | os.PathLike, optional
+            Directory to write the model into. Defaults to the current
+            working directory.
         lang : Literal["python", "julia"]
             Which language to generate the model for:
 
@@ -441,7 +445,7 @@ class Text2Model:
                 raise FileNotFoundError(f"{fitting_data} does not exist.")
             fitting_data = read_fitting_data(fitting_data)
 
-        parent = os.path.dirname(self.input_txt)
+        parent = os.fspath(savedir) if savedir is not None else os.getcwd()
         model_dir = os.path.join(parent, self.name)
         if lang == "julia":
             model_dir = f"{model_dir}_jl"
@@ -472,7 +476,7 @@ class Text2Model:
     def to_markdown(
         self,
         num_reactions: Optional[int] = None,
-        savedir: str = "markdown",
+        savedir: str | os.PathLike = "markdown",
         overwrite: bool = False,
     ) -> None:
         """
@@ -483,7 +487,7 @@ class Text2Model:
         num_reactions : Optional[int]
             Deprecated: the number of rate equations. Defaults to all reactions.
             Ignored when ``engine="parse"``.
-        savedir : str (default: "markdown")
+        savedir : str | os.PathLike (default: "markdown")
             The directory name to save the output.
         overwrite : bool (default: :obj:`False`)
             If :obj:`True`, the output folder will be overwritten.
@@ -525,7 +529,7 @@ class Text2Model:
 
     def to_sbml(
         self,
-        savedir: str = "sbml",
+        savedir: str | os.PathLike = "sbml",
         *,
         conditions: Optional[List[str]] = None,
         overwrite: bool = False,
@@ -540,7 +544,7 @@ class Text2Model:
 
         Parameters
         ----------
-        savedir : str (default: "sbml")
+        savedir : str | os.PathLike (default: "sbml")
             The directory to write the SBML documents into.
         conditions : List[str], optional
             Which simulation conditions to export, by name (the names declared
