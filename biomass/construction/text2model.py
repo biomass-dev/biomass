@@ -126,8 +126,23 @@ class Text2Model:
 
     @property
     def stoichiometry_matrix(self) -> csr_matrix:
-        """
-        The model's stoichiometry_matrix.
+        """The model's stoichiometry matrix (species x reactions).
+
+        Rows represent species and columns represent reactions, using the
+        order in ``self.species`` and the order of the reactions
+        (``v[1]``, ``v[2]``, ...). An entry ``matrix[i, j]`` is the net
+        stoichiometric coefficient of species ``self.species[i]`` in
+        reaction ``j``: ``-1`` for each reactant occurrence, ``+1`` for each
+        product occurrence (so repeated species accumulate, e.g. ``-2`` or
+        ``+3``), and ``0`` otherwise. Modifiers such as enzymes and
+        repressors do not contribute; rows of fixed species are zeroed; and a
+        reversible reaction still contributes a single column. Built lazily on first
+        access and cached for future calls.
+
+        Returns
+        -------
+        scipy.sparse.csr_matrix
+            A sparse matrix of shape ``(len(self.species), num_reactions)``.
         """
         if self._stoichiometry_matrix is None:
             if self.engine == "parse":
@@ -157,10 +172,9 @@ class Text2Model:
         the source of truth for the model's species, parameters, and reactions.
         Only available when ``engine="parse"``; raises ``RuntimeError`` otherwise.
 
-        Built lazily on first access and mutated in place by
-        :meth:`load_params`; ``convert()`` and future export methods always
-        render from the current IR state, so mutations are picked up
-        automatically.
+        Built lazily on first access and mutated in place by :meth:`load_params` or
+        :meth:`calc_steady_state`; ``convert()`` and future export methods always
+        render from the current IR state, so mutations are picked up automatically.
         """
         if self.engine != "parse":
             raise RuntimeError("The IR model is only available when engine='parse'.")
@@ -178,6 +192,18 @@ class Text2Model:
         """
         Override parameter values in the model with values from a specified source.
         Future calls to :meth:`convert` will render the model with these values.
+
+        The CSV format expected by ``read_params()`` is::
+
+            parameter,value
+            kf1,2.0
+            kr1,0.5
+
+        The header cells are matched case-insensitively; parameter names
+        must be known to the model (unknown names raise before anything is
+        mutated). The companion function
+        :func:`~biomass.construction.io.export_fitted_params` writes this
+        format from an optimized model directory.
 
         Parameters
         ----------
@@ -269,12 +295,10 @@ class Text2Model:
         Simulate the model until steady state and store the result as the
         species' initial values in the IR (:attr:`model`).
 
-        Runs the model (via :func:`~biomass.dynamics.solver.get_steady_state`)
+        Runs the model (via :func:`biomass.dynamics.solver.get_steady_state`)
         starting from the current initial conditions and writes the converged
-        state back into ``model.species[*].initial_value``. Because
-        :meth:`convert` always renders from the current IR state, a
-        subsequent :meth:`convert` emits the steady state as the model's
-        initial conditions.
+        state back into ``model.species[*].initial_value``. A subsequent :meth:`convert`
+        renders the model with the updated initial values.
 
         Fixed species (``| fixed X=1``) and species with no reaction terms
         have a zero derivative and keep their current initial value.
@@ -337,25 +361,67 @@ class Text2Model:
         return self._parse_registry
 
     @property
-    def species(self):
+    def species(self) -> Sequence[str]:
+        """
+        Species names of the model, in insertion order.
+
+        - ``engine="parse"``: a live, read-only :class:`~collections.abc.Sequence`
+          view (:class:`SpeciesNameView`) over ``ir.Model.species``; it always
+          reflects the current IR state, including updates from
+          :meth:`load_params` or :meth:`calc_steady_state`.
+        - ``engine="match"``: the matcher's ``species`` list (:class:`~typing.List`). It is plain and
+          mutable, and stays empty until the matcher has run (i.e. until :meth:`convert`).
+        """
         if self.engine == "parse":
             return SpeciesNameView(self.model)
         return self.match_engine.species
 
     @property
-    def parameters(self):
+    def parameters(self) -> Sequence[str]:
+        """
+        Parameter names of the model, in insertion order.
+
+        - ``engine="parse"``: a live, read-only :class:`~collections.abc.Sequence` view
+          (:class:`ParameterNameView`) over ``ir.Model.parameters``.
+        - ``engine="match"``: the matcher's ``parameters`` list (:class:`~typing.List`). It is plain and
+          mutable, and stays empty until the matcher has run (i.e. until :meth:`convert`).
+        """
         if self.engine == "parse":
             return ParameterNameView(self.model)
         return self.match_engine.parameters
 
     @property
-    def reactions(self):
+    def reactions(self) -> Sequence[str]:
+        """
+        Reactions of the model, as rate-equation strings such as
+        ``"v[1] = x[C.kf1] * y[V.A] * y[V.B] - ..."``.
+
+        - ``engine="parse"``: a live sequence view (:class:`ReactionView`)
+          rendered from ``ir.Model.reactions``. Use its ``.reaction(index)``
+          method for structured access to the ``ir.Reaction`` objects.
+        - ``engine="match"``: the matcher's ``reactions`` list (:class:`~typing.List`). It is plain and
+          mutable, and stays empty until the matcher has run (i.e. until :meth:`convert`).
+        """
         if self.engine == "parse":
             return ReactionView(self.model)
         return self.match_engine.reactions
 
     @property
-    def restrictions(self):
+    def restrictions(self) -> List[List[str]]:
+        """
+        Thermodynamic restrictions on the model's equilibrium constants, as a list of lists:
+        each inner list holds the line numbers (as strings) of the reactions forming a cyclic
+        reaction route, whose equilibrium constants are constrained by detailed balance.
+        Empty when no routes are found.
+
+        Both engines run equivalent analysis to find the cyclic reaction routes, but from
+        different sources at different times:
+
+        - ``engine="parse"``: computed lazily over the IR on first access,
+          then cached in ``self._restrictions``.
+        - ``engine="match"``: the matcher's ``restrictions``, populated by
+          its cyclic-restriction analysis during ``build()`` (called by :meth:`convert`).
+        """
         if self.engine == "parse":
             if self._restrictions is None:
                 self._restrictions = find_cyclic_reaction_routes(self.model)
@@ -423,6 +489,12 @@ class Text2Model:
             - time: The time point of the measurement.
             - value: The measured value.
             - error (optional): The measurement error.
+
+            The file is read with case-insensitive header matching, and the
+            optional fifth ``error`` column must be all-or-nothing per
+            observable: if any row of an observable carries an ``error`` value,
+            all rows of that observable must also have an ``error`` value, otherwise
+            a ``ValueError`` is raised. Requires ``engine="parse"``.
 
         Examples
         --------
@@ -542,6 +614,13 @@ class Text2Model:
         :meth:`calc_steady_state` are reflected in the export. Nothing is written if an
         error is raised.
 
+        Warnings
+        --------
+        This method is experimental and requires the optional dependency
+        ``python-libsbml``::
+
+            pip install "biomass[sbml]"
+
         Parameters
         ----------
         savedir : str | os.PathLike (default: "sbml")
@@ -564,13 +643,6 @@ class Text2Model:
         DuplicateError
             If two reactions form/break the same complex (a thermodynamic
             restriction violation), mirroring :meth:`convert`.
-
-        Warnings
-        --------
-        This method is experimental and requires the optional dependency
-        ``python-libsbml``::
-
-            pip install "biomass[sbml]"
 
         Examples
         --------

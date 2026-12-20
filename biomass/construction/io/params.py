@@ -176,13 +176,21 @@ def export_fitted_params(
     nth_paramset : int | str, default="best"
         Which parameter set to export:
 
-        - "best": the parameter set with the best fitness score.
-        - int: the parameter set with the given index.
+        - ``"best"``: the parameter set with the best fitness score.
+        - ``int``: the parameter set with the given index.
 
     Returns
     -------
     str
         Path of the written ``.csv`` file.
+
+    Notes
+    -----
+    This function exports a single parameter set as a CSV that can be
+    reloaded into a model. To export all parameter sets side-by-side (with
+    best fitness values and species initial values) as a comparison report
+    from a live model object, use
+    :meth:`biomass.result.OptimizationResults.to_csv` instead.
     """
     params = read_optimized_params(model_dir, nth_paramset)
     savepath = os.path.join(savedir, f"fitted_params_{nth_paramset}.csv")
