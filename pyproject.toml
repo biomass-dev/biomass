@@ -61,7 +61,12 @@ documentation = "https://biomass-core.readthedocs.io/en/latest/"
 bugtracker = "https://github.com/biomass-dev/biomass/issues"
 
 [tool.setuptools.packages.find]
+include = ["biomass*"]
 exclude = ["docs", "tests"]
+
+[tool.setuptools.package-data]
+"biomass.construction.parsing" = ["templates/**/*"]
+"biomass.construction.template" = ["README.md"]
 
 [tool.setuptools.dynamic]
 version = { attr = "biomass.version.__version__" }
