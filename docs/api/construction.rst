@@ -20,3 +20,18 @@ mathematical model. It was originally developed in the `pasmopy project <https:/
    reaction_rules
    text2model
    template
+
+.. _construction-io-reference:
+
+Input/output helpers
+--------------------
+
+These helpers read and write the fitted parameters (CSV or optimized-model directory) and fitting data used by :meth:`Text2Model.load_params<biomass.construction.text2model.Text2Model.load_params>` and :meth:`Text2Model.convert(fitting_data=...)<biomass.construction.text2model.Text2Model.convert>` (``engine="parse"`` only).
+
+.. autofunction:: biomass.construction.io.read_params
+
+.. autofunction:: biomass.construction.io.read_optimized_params
+
+.. autofunction:: biomass.construction.io.export_fitted_params
+
+.. autofunction:: biomass.construction.io.read_fitting_data

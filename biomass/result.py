@@ -45,6 +45,13 @@ class OptimizationResults(object):
         Output:
 
         * optimization_results/optimized_params.csv
+
+        See Also
+        --------
+        biomass.construction.io.export_fitted_params :
+            Export a single parameter set (``"best"`` or by index) as a
+            ``parameter,value`` CSV that can be reloaded with
+            :meth:`~biomass.construction.text2model.Text2Model.load_params`.
         """
         n_file = self.model.get_executable()
 

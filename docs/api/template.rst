@@ -1,20 +1,20 @@
-Template for BioMASS model construction (:py:mod:`biomass.construction.template`)
----------------------------------------------------------------------------------
+Template for BioMASS model construction (:py:mod:`biomass.construction.matching.template`)
+------------------------------------------------------------------------------------------
 
-.. automodule:: biomass.construction.template.ode
+.. automodule:: biomass.construction.matching.template.ode
    :members:
 
-.. automodule:: biomass.construction.template.observable
+.. automodule:: biomass.construction.matching.template.observable
    :members:
 
-.. automodule:: biomass.construction.template.search_param
+.. automodule:: biomass.construction.matching.template.search_param
    :members:
 
-.. automodule:: biomass.construction.template.problem
+.. automodule:: biomass.construction.matching.template.problem
    :members:
 
-.. automodule:: biomass.construction.template.viz
+.. automodule:: biomass.construction.matching.template.viz
    :members:
 
-.. automodule:: biomass.construction.template.reaction_network
+.. automodule:: biomass.construction.matching.template.reaction_network
    :members:

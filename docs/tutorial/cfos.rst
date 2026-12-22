@@ -44,7 +44,7 @@ Name                    Content
 Prepare a text file describing the biochemical reactions
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-By comparing the reaction scheme (`Fig.1E <https://ars.els-cdn.com/content/image/1-s2.0-S0092867410003739-gr1_lrg.jpg>`_) and the description below, you can learn how to build computational models via :class:`~biomass.construction.text2model.Text2Model` (see the :doc:`/tutorial/dsl`).
+By comparing the reaction scheme (`Fig.1E <https://ars.els-cdn.com/content/image/1-s2.0-S0092867410003739-gr1_lrg.jpg>`_) and the description below, you can learn how to build computational models via :class:`~biomass.construction.text2model.Text2Model` (see :doc:`/tutorial/dsl`).
 
 .. code-block::
     :linenos:
@@ -138,7 +138,7 @@ By comparing the reaction scheme (`Fig.1E <https://ars.els-cdn.com/content/image
 .. code-block:: python
 
     >>> from biomass import Text2Model
-    >>> description = Text2Model("cfos_model")
+    >>> description = Text2Model("cfos_model.txt")
     >>> description.convert()  # generate cfos_model/ in your working directory.
     Model information
     -----------------
@@ -146,15 +146,17 @@ By comparing the reaction scheme (`Fig.1E <https://ars.els-cdn.com/content/image
     36 species
     110 parameters
 
+.. _parse-engine-note:
+
 .. note::
-    The example above uses the ``match`` engine (the default). BioMASS also provides a new parsing pipeline (``description.convert(engine="parse")``);
-    it reads a slightly different dialect of the text format (see :doc:`/tutorial/dsl`, ":ref:`choosing-an-engine`"). The c-Fos text above uses a few legacy-only verb forms (e.g. ``is translated into``); those lines must be modified to parse correctly with the new engine.
+    The example above uses the ``match`` engine (the default). BioMASS also provides a new parsing pipeline (``Text2Model(engine="parse").convert()``);
+    it reads a slightly different dialect of the text format (see :doc:`/tutorial/dsl`, ":ref:`choosing-an-engine`"). The c-Fos text above uses a few legacy-only verb forms (e.g. ``is translated into``); the same model in the new dialect is available from `the biomass repository <https://github.com/biomass-dev/biomass/blob/master/tests/test_parsing/fixtures/fos_model.txt>`_.
 
 You can also export model reactions as markdown files by running the following code:
 
 .. code-block:: python
 
-    >>> description.to_markdown(num_reactions=63)  # generate markdown/ in your working directory.
+    >>> description.to_markdown()  # generate markdown/cfos_model/{rate.md,diffeq.md} in your working directory.
 
 
 Set the input of the model
@@ -414,6 +416,26 @@ Open ``observable.py``.
                 }
             assert False
 
+.. _fitting-data-note:
+
+.. note::
+
+    With the ``parse`` engine (:ref:`choosing-an-engine`), you can skip editing ``observable.py`` by hand and pass the measurements as a CSV file instead::
+
+        model = Text2Model("cfos_model.txt", engine="parse")
+        model.convert(fitting_data="experiments.csv")
+
+    The CSV must have the columns ``condition,observable,time,value`` plus an optional fifth ``error`` column, with one row per measurement::
+
+        condition,observable,time,value,error
+        EGF,Phosphorylated_MEKc,0,0.000,0.000
+        EGF,Phosphorylated_MEKc,60,0.773,0.017
+        HRG,Phosphorylated_MEKc,0,0.000,0.000
+        HRG,Phosphorylated_MEKc,60,0.865,0.041
+        ...
+
+    Conditions and observables must match the model's ``@sim condition`` names and ``@obs`` names, and each observation time must fall on the ``@sim tspan`` grid. If any row of an observable carries an ``error`` value, all rows of that observable must also have an ``error`` value (otherwise a ``ValueError`` is raised). The rendered ``observable.py`` and Julia template then contain the data directly. Requires ``engine="parse"``; the ``match`` engine raises a ``RuntimeError``. See :meth:`Text2Model.convert<biomass.construction.text2model.Text2Model.convert>` for details. Note that the c-Fos model text above is :ref:`not compatible with the parse engine <parse-engine-note>`.
+
 You can visualize experimental data defined here by running the following code:
 
 .. code-block:: python
@@ -611,6 +633,22 @@ Data export and visualization
     res.trace_obj()
 
 .. image:: ../_static/img/obj_func_trace.png
+
+Reusing fitted parameters in a new Text2Model
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Fitted parameters can be exported from the optimized model directory and loaded into a fresh ``Text2Model`` (``parse`` engine), so downstream exports (:meth:`~biomass.construction.text2model.Text2Model.to_sbml`, :meth:`~biomass.construction.text2model.Text2Model.to_markdown`) reflect the estimated values::
+
+    from biomass.construction.io import export_fitted_params
+
+    # writes fitted_params_best.csv with a ``parameter,value`` header
+    export_fitted_params("my_model/", nth_paramset="best")
+
+    model = Text2Model("my_model.txt", engine="parse")
+    model.load_params("fitted_params_best.csv")
+    model.convert()
+
+Alternatively, ``model.load_params("my_model", nth_paramset="best")`` reads the ``my_model/out/<paramset>/fit_param*.npy`` files directly. See :ref:`construction-io-reference` for details.
 
 Visualization of simulation results
 -----------------------------------

@@ -3,7 +3,7 @@ The Text2Model parsing pipeline (:py:mod:`biomass.construction.parsing`)
 
 .. automodule:: biomass.construction.parsing
 
-The :doc:`language reference </tutorial/dsl>` describes the text format in detail. The original mechanism exists behind the ``engine="match"`` option (regex/fuzzy matching over :mod:`~biomass.construction.reaction_rules` and :mod:`~biomass.construction.template`) and remains the default; see :ref:`choosing-an-engine`.
+The :doc:`language reference </tutorial/dsl>` describes the text format in detail. The original mechanism exists behind the ``engine="match"`` option (regex/fuzzy matching over :mod:`~biomass.construction.matching.reaction_rules` and :mod:`~biomass.construction.matching.template`) and remains the default; see :ref:`choosing-an-engine`.
 
 .. _parsing-api-reference:
 

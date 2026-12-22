@@ -71,7 +71,7 @@ Import the model
     model.convert()
 
 .. note::
-    The example above uses the ``match`` engine (the default). This model text can also be converted with the new parsing pipeline: ``model.convert(engine="parse")``. See the :doc:`/tutorial/dsl` ("Choosing an engine") for the differences between the two engines.
+    The example above uses the ``match`` engine (the default). This model text can also be converted with the new parsing pipeline: ``Text2Model(engine="parse").convert()``. See the :doc:`/tutorial/dsl` ("Choosing an engine") for the differences between the two engines.
 
 Graph generation and static image
 ---------------------------------

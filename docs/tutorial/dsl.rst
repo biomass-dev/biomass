@@ -27,15 +27,16 @@ After saving this as ``my_model.txt``, it can be converted to an executable mode
 
    from biomass import Text2Model
 
-   model = Text2Model("my_model.txt")
-   model.convert(engine="parse")  # writes my_model/ (or my_model_jl/ for lang="julia")
+   model = Text2Model("my_model.txt", engine="parse")  # or engine="match" for the legacy engine
+   model.convert()  # writes my_model/
+   model.convert(lang="julia")  # writes my_model_jl/
 
 .. _choosing-an-engine:
 
 Choosing an engine
 ------------------
 
-:meth:`Text2Model.convert<biomass.construction.text2model.Text2Model.convert>` accepts an ``engine`` keyword:
+:class:`Text2Model<biomass.construction.text2model.Text2Model>` accepts an ``engine`` keyword as its constructor, which determines how the text is interpreted:
 
 - ``engine="match"`` (the default): the original regex/fuzzy-matching implementation.
 - ``engine="parse"``: the new parsing pipeline (:mod:`~biomass.construction.parsing`), a lexer + parser over an intermediate representation.
@@ -61,15 +62,19 @@ The two engines read slightly different dialects of the text. The changes made i
    * - Arrow symbols
      - Accepts ``→`` and ``⇄`` as well as ASCII arrows.
      - Accepts only ASCII arrows (``-->`` and ``<-->``).
-   * - Empty spiecies for reactants/products
+   * - Empty species for reactants/products
      - Accepts ``∅`` as a synonym for ``0``.
      - Use ``0`` to denote no reactants or products.
    * - Output
-     - Supports ``lang="python"`` and ``lang="julia"``, and markdown output with ``to_markdown()``.
-     - Adds exporting to single markdown file with ``lang="markdown"``, and experimental ``lang="sbml"`` support.
-       See :func:`~biomass.construction.parsing.render_model` for details.
+     - ``convert()`` (Python/Julia) and ``to_markdown()`` (``rate.md``/``diffeq.md``).
+     - ``convert()`` (Python/Julia) and ``to_markdown()`` (a single ``<name>.md``), plus
+       ``to_sbml()`` for experimental SBML export.
+   * - Injecting experimental fitting data via ``Text2Model.convert(fitting_data=...)``
+     - Not supported; edit ``observable.py`` by hand.
+     - ``convert(fitting_data="experiments.csv")`` embeds a CSV of measurements
+       (``condition,observable,time,value[,error]``) into the rendered model.
 
-The ``engine`` keyword is otherwise transparent: both write the same model directory (``<name>/`` for Python, ``<name>_jl/`` for Julia) and print the same summary. This page will focus on the features that the new ``parse`` engine supports.
+The ``engine`` keyword is otherwise transparent: both write the same model directory (``<name>/`` for Python, ``<name>_jl/`` for Julia) and print the same summary. Model export is done through :meth:`Text2Model.convert<biomass.construction.text2model.Text2Model.convert>` and :meth:`Text2Model.to_markdown<biomass.construction.text2model.Text2Model.to_markdown>`; SBML export is available with :meth:`Text2Model.to_sbml<biomass.construction.text2model.Text2Model.to_sbml>` (``engine="parse"`` only). This page will focus on the features that the new ``parse`` engine supports.
 
 For information on how to use the parser pipeline, please refer to its :ref:`API reference<parsing-api-reference>`
 

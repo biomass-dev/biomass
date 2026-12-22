@@ -3,6 +3,7 @@ from functools import partial
 
 import numpy as np
 import pytest
+from scipy.sparse import issparse
 
 from biomass.construction.parsing import ir
 
@@ -289,3 +290,41 @@ class TestAdjacencyMatrix:
         m, _ = self.adjacency(model_with(reaction(("A",), ("B",))))
         assert isinstance(m, np.ndarray)
         assert m.shape == (2, 2)
+
+
+class TestStoichiometryMatrix:
+    @staticmethod
+    def to_dense(model: ir.Model) -> tuple[list[list[int]], dict[str, int]]:
+        index = {name: i for i, name in enumerate(model.species_names())}
+        return model.stoichiometry_matrix().todense().tolist(), index
+
+    def test_product_minus_reactant(self):
+        model = model_with(reaction(("A",), ("B",)))
+        m, i = self.to_dense(model)
+        assert m[i["A"]] == [-1]
+        assert m[i["B"]] == [1]
+
+    def test_multiplicities_repeat_in_tuples(self):
+        model = model_with(reaction(("A", "A", "C"), ("B", "B")))
+        m, i = self.to_dense(model)
+        assert m[i["A"]] == [-2]
+        assert m[i["B"]] == [2]
+        assert m[i["C"]] == [-1]
+
+    def test_fixed_species_row_is_zeroed(self):
+        model = model_with(reaction(("A",), ("B",)))
+        model.species["A"].fixed = True
+        m, i = self.to_dense(model)
+        assert m[i["A"]] == [0]
+        assert m[i["B"]] == [1]
+
+    def test_reversible_reaction_contributes_one_column(self):
+        model = model_with(reaction(("A", "B"), ("AB",), reversible=True))
+        m, i = self.to_dense(model)
+        assert model.stoichiometry_matrix().shape == (3, 1)
+        assert m[i["A"]] == [-1]
+        assert m[i["B"]] == [-1]
+        assert m[i["AB"]] == [1]
+
+    def test_returns_csr_matrix(self):
+        assert issparse(model_with(reaction(("A",), ("B",))).stoichiometry_matrix())

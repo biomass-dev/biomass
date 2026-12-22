@@ -1,37 +1,13 @@
 import os
-import shutil
-from typing import Callable
+import sys
 
 import numpy as np
 
 from biomass import Text2Model, create_model, run_simulation
 
 
-def test_preprocessing():
-    if os.path.isdir(
-        os.path.join(
-            os.path.dirname(__file__),
-            "text_files",
-            "Kholodenko1999_2",
-        )
-    ):
-        shutil.rmtree(
-            os.path.join(
-                os.path.dirname(__file__),
-                "text_files",
-                "Kholodenko1999_2",
-            )
-        )
-
-
-def test_text2model():
-    mapk_cascade = Text2Model(
-        os.path.join(
-            os.path.dirname(__file__),
-            "text_files",
-            "Kholodenko1999_2.txt",
-        ),
-    )
+def test_text2model(sandbox):
+    mapk_cascade = Text2Model(sandbox("Kholodenko1999_2.txt"))
     mapk_cascade.convert()
     # test thermodynamic restrictions
     desired = [
@@ -50,48 +26,17 @@ def test_text2model():
         assert l2 in actual
 
 
-def test_run_simulation():
+def test_run_simulation(sandbox, monkeypatch):
+    Text2Model(sandbox("Kholodenko1999_2.txt")).convert()
+    monkeypatch.syspath_prepend(os.getcwd())
     try:
-        from .text_files import Kholodenko1999_2
-
-        _packaging: Callable[[str], str] = lambda model_name: ".".join(
-            ["tests.test_text2model.text_files", model_name]
-        )
-        model = create_model(_packaging("Kholodenko1999_2"))
+        model = create_model("Kholodenko1999_2")
         run_simulation(model)
         simulated_values = np.load(
-            os.path.join(
-                os.path.dirname(__file__),
-                "text_files",
-                "Kholodenko1999_2",
-                "simulation_data",
-                "simulations_original.npy",
-            )
+            os.path.join(model.path, "simulation_data", "simulations_original.npy")
         )
-        assert np.isfinite(simulated_values).all()
-        expected = np.load(
-            os.path.join(
-                os.path.dirname(__file__),
-                "simulations_original_BN.npy",
-            )
-        )
-        assert np.allclose(simulated_values, expected)
-    except ImportError as e:
-        print(e)
-
-
-def test_cleanup():
-    if os.path.isdir(
-        os.path.join(
-            os.path.dirname(__file__),
-            "text_files",
-            "Kholodenko1999_2",
-        )
-    ):
-        shutil.rmtree(
-            os.path.join(
-                os.path.dirname(__file__),
-                "text_files",
-                "Kholodenko1999_2",
-            )
-        )
+    finally:
+        sys.modules.pop("Kholodenko1999_2", None)
+    assert np.isfinite(simulated_values).all()
+    expected = np.load(os.path.join(os.path.dirname(__file__), "simulations_original_BN.npy"))
+    assert np.allclose(simulated_values, expected)

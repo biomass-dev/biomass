@@ -70,9 +70,11 @@ class TestDuplicateBinding:
 
     def test_prev_renderer_raises_duplicate_error(self, duplicate_binding_path, tmp_path, lang):
         from biomass.construction import Text2Model
-        from biomass.construction.thermodynamic_restrictions import DuplicateError
+        from biomass.construction.matching.thermodynamic_restrictions import (
+            DuplicateError,
+        )
 
         src = tmp_path / f"prev_{duplicate_binding_path.stem}.txt"
         shutil.copy(duplicate_binding_path, src)
         with pytest.raises(DuplicateError, match="Duplicate binding-dissociation"):
-            Text2Model(str(src), lang=lang).convert()
+            Text2Model(str(src)).convert(lang=lang)

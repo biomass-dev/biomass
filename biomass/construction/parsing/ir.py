@@ -6,6 +6,7 @@ from dataclasses import dataclass, field, is_dataclass
 from dataclasses import fields as dataclass_fields
 
 import numpy as np
+from scipy.sparse import csr_matrix, lil_matrix
 
 ADD = 1
 MUL = 2
@@ -426,6 +427,26 @@ class Model:
                         for modifier in (*reaction.enzymes, *reaction.repressors):
                             adj_matrix[indx[reactant], indx[modifier]] = 1
         return adj_matrix
+
+    def stoichiometry_matrix(self) -> csr_matrix:
+        """Build the stoichiometry matrix (species x reactions).
+
+        Entries are ``+1``/``-1`` per product/reactant occurrence (multiplicities
+        repeat in ``reactants``/``products`` tuples), rows of fixed species are
+        zeroed, and ``reversible`` reactions still contribute one column.
+        """
+        names = self.species_names()
+        index = {name: i for i, name in enumerate(names)}
+        sm = lil_matrix((len(names), len(self.reactions)), dtype="int")
+        for j, rxn in enumerate(self.reactions):
+            for r in rxn.reactants:
+                sm[index[r], j] -= 1
+            for p in rxn.products:
+                sm[index[p], j] += 1
+        for name in names:
+            if self.species[name].fixed:
+                sm[index[name], :] = 0
+        return sm.tocsr()
 
     def differential_equations(self) -> dict[str, Expr]:
         """Build symbolic time derivatives for the model's species.

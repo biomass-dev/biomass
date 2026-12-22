@@ -252,3 +252,121 @@ class TestJuliaSynthetic:
         assert 'if condition == "c1"' in branch
         assert "u0[V.A] = 1.5" in branch
         assert "p[C.kf1] = 2.5" in branch
+
+
+TWO_OBS_TEXT = """\
+A translocates to C (0.9, 0.1) <--> B | kf=1, kr=2
+@obs First: u[A]
+@obs Second: u[B]
+@sim tspan: [0, 50]
+@sim condition c1: init[A] = 1.5; p[kf1] = 2.5
+"""
+
+
+class TestFittingDataRendering:
+    @pytest.fixture
+    def rendered(self, tmp_path, build_model):
+        from biomass.construction.io.fitting_data import read_fitting_data
+
+        from .conftest import SYNTHETIC_TEXT
+
+        model = build_model(SYNTHETIC_TEXT)  # observables: Total; tspan [0, 50]
+        csv_path = tmp_path / "data.csv"
+        csv_path.write_text(
+            "condition,observable,time,value\n" "c1,Total,0,1.0\n" "c1,Total,10,2.5\n",
+            encoding="utf-8",
+        )
+        dest = tmp_path / "model"
+        render_model(model, dest, lang="julia", fitting_data=read_fitting_data(str(csv_path)))
+        return dest
+
+    def test_experiments_slot(self, rendered):
+        text = _read(rendered, "experimental_data.jl")
+        assert re.search(r"experiments\[1\] = Dict\(", text)
+        assert '"c1" => [1.0, 2.5]' in text
+
+    def test_timepoints_relative_to_tstart(self, rendered):
+        text = _read(rendered, "experimental_data.jl")
+        # timepoints are grid time values (time - t_start), since problem.jl
+        # converts them to 1-based sim_matrix columns via Int.(... .+ 1)
+        assert re.search(r'"c1" => \[0\.0, 10\.0\]', text)
+
+    def test_unassigned_slots_stay_undefined(self, tmp_path, build_model):
+        from biomass.construction.io.fitting_data import read_fitting_data
+
+        model = build_model(TWO_OBS_TEXT)
+        csv_path = tmp_path / "data.csv"
+        csv_path.write_text(
+            "condition,observable,time,value\n" "c1,Second,0,1.0\n" "c1,Second,10,2.5\n",
+            encoding="utf-8",
+        )
+        dest = tmp_path / "model"
+        render_model(model, dest, lang="julia", fitting_data=read_fitting_data(str(csv_path)))
+        text = _read(dest, "experimental_data.jl")
+
+        # Second is observables[2] (1-based) even though it's the only data block
+        assert "experiments[2] = Dict(" in text
+        assert '"c1" => [1.0, 2.5]' in text
+        # First has no data: its slot must stay unassigned so problem.jl's
+        # isassigned(Exp.experiments, i) guard skips it
+        assert "experiments[1]" not in text
+        assert "error_bars[1]" not in text
+
+    def test_error_bars_assigned_when_errors_present(self, tmp_path, build_model):
+        from biomass.construction.io.fitting_data import read_fitting_data
+
+        model = build_model(TWO_OBS_TEXT)
+        csv_path = tmp_path / "data.csv"
+        csv_path.write_text(
+            "condition,observable,time,value,error\n"
+            "c1,Second,0,1.0,0.1\n"
+            "c1,Second,10,2.5,0.2\n",
+            encoding="utf-8",
+        )
+        dest = tmp_path / "model"
+        render_model(model, dest, lang="julia", fitting_data=read_fitting_data(str(csv_path)))
+        text = _read(dest, "experimental_data.jl")
+
+        assert "error_bars[2] = Dict(" in text
+        assert '"c1" => [0.1, 0.2]' in text
+        assert "error_bars[1]" not in text
+
+    def test_nonzero_tspan_start(self, tmp_path, build_model):
+        from biomass.construction.io.fitting_data import read_fitting_data
+
+        model = build_model(
+            "A translocates to C (0.9, 0.1) <--> B | kf=1, kr=2\n"
+            "@obs Total: u[A] + u[B]\n"
+            "@sim tspan: [10, 60]\n"
+            "@sim condition c1: init[A] = 1.5; p[kf1] = 2.5\n"
+        )
+        csv_path = tmp_path / "data.csv"
+        csv_path.write_text(
+            "condition,observable,time,value\n" "c1,Total,10,1.0\n" "c1,Total,20,2.5\n",
+            encoding="utf-8",
+        )
+        dest = tmp_path / "model"
+        render_model(model, dest, lang="julia", fitting_data=read_fitting_data(str(csv_path)))
+        text = _read(dest, "experimental_data.jl")
+        assert '"c1" => [0.0, 10.0]' in text
+
+    def test_conditions_sorted_by_name(self, tmp_path, build_model):
+        from biomass.construction.io.fitting_data import read_fitting_data
+
+        model = build_model(
+            "A translocates to C (0.9, 0.1) <--> B | kf=1, kr=2\n"
+            "@obs Total: u[A] + u[B]\n"
+            "@sim tspan: [0, 50]\n"
+            "@sim condition c2: init[A] = 1.5; p[kf1] = 2.5\n"
+            "@sim condition c1: init[A] = 0.5; p[kf1] = 1.5\n"
+        )
+        csv_path = tmp_path / "data.csv"
+        csv_path.write_text(
+            "condition,observable,time,value\n" "c2,Total,0,2.0\n" "c1,Total,0,1.0\n",
+            encoding="utf-8",
+        )
+        dest = tmp_path / "model"
+        render_model(model, dest, lang="julia", fitting_data=read_fitting_data(str(csv_path)))
+        text = (dest / "experimental_data.jl").read_text()
+        block = text.split("experiments[1] = Dict(")[1].split(")")[0]
+        assert block.index('"c1"') < block.index('"c2"')
