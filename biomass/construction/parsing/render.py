@@ -238,6 +238,7 @@ PYTHON = Target(
     static_files=(
         Path("__init__.py"),
         Path("problem.py"),
+        Path("README.md"),
         Path("viz.py"),
         Path("name2idx") / "__init__.py",
     ),
