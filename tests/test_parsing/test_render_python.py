@@ -1,6 +1,7 @@
 import importlib
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -219,3 +220,133 @@ class TestFosModel:
 
         assert "x[C.kf53] = x[C.kf48]" in text
         assert "x[C.kr53] = x[C.kr48]" not in text
+
+
+class TestTransientConditions:
+    @pytest.fixture
+    def rendered(self, tmp_path, transient_model, lang):
+        dest = tmp_path / "model"
+        render_model(transient_model, dest, lang=lang)
+        return dest
+
+    def test_copy_lines_and_ordering(self, rendered):
+        text = (rendered / "observable.py").read_text()
+        simulate = text.index("def simulate(")
+        # working copies come before the unperturbed prologue
+        copy_x = text.index("x = x.copy()", simulate)
+        copy_y0 = text.index("y0 = y0.copy()", simulate)
+        prologue = text.index("# unperturbed steady state")
+        base_x = text.index("x_base = x.copy()", prologue)
+        base_y0 = text.index("y0_base = y0.copy()", prologue)
+        loop = text.index("for i, condition in enumerate(self.conditions):")
+        # per-iteration forks come before the first condition branch
+        fork_x = text.index("x = x_base.copy()", loop)
+        fork_y0 = text.index("y0 = y0_base.copy()", loop)
+        high_kf = text.index("if condition == 'high_kf':", loop)
+        high_init = text.index("if condition == 'high_init':", loop)
+        assert copy_x < copy_y0 < prologue < base_x < base_y0 < loop
+        assert loop < fork_x
+        assert loop < fork_y0
+        assert fork_x < high_kf
+        assert fork_y0 < high_kf
+        assert high_kf < high_init
+
+    def test_condition_assignments_do_not_leak(self, rendered, import_rendered, monkeypatch):
+        ode = import_rendered(rendered, "ode")
+        obs_module = import_rendered(rendered, "observable")
+        seen = []
+
+        def fake_solve(diffeq, y0, t, x):
+            seen.append((list(x), list(y0)))
+            return SimpleNamespace(y=np.zeros(len(ode.V.NAMES)))
+
+        monkeypatch.setattr(obs_module, "solve_ode", fake_solve)
+        problem = obs_module.Observable()
+        assert problem.simulate(ode.param_values(), ode.initial_values()) is not False
+        assert len(seen) == len(problem.conditions) == 2
+
+        kf1, kr1 = ode.C.NAMES.index("kf1"), ode.C.NAMES.index("kr1")
+        A, B = ode.V.NAMES.index("A"), ode.V.NAMES.index("B")
+        c1 = problem.conditions.index("high_kf")
+        c2 = problem.conditions.index("high_init")
+
+        high_kf = seen[c1]
+        assert high_kf[0][kf1] == 2.5
+        assert high_kf[0][kr1] == 2.0
+        assert high_kf[1][A] == 0.0
+        assert high_kf[1][B] == 5.0
+
+        high_init = seen[c2]
+        assert high_init[0][kf1] == 1.0
+        assert high_init[0][kr1] == 2.0
+        assert high_init[1][A] == 3.0
+        assert high_init[1][B] == 5.0
+
+    def test_simulate_does_not_mutate_inputs(self, rendered, import_rendered, monkeypatch):
+        ode = import_rendered(rendered, "ode")
+        obs_module = import_rendered(rendered, "observable")
+        monkeypatch.setattr(
+            obs_module,
+            "solve_ode",
+            lambda diffeq, y0, t, x: SimpleNamespace(y=np.zeros(len(ode.V.NAMES))),
+        )
+        x = ode.param_values()
+        y0 = ode.initial_values()
+        x_ref, y0_ref = list(x), list(y0)
+        problem = obs_module.Observable()
+        assert problem.simulate(x, y0) is not False
+        assert x == x_ref
+        assert y0 == y0_ref
+
+
+class TestTransientConditionsMatchEngine:
+    def test_condition_assignments_do_not_leak(
+        self, transient_matcher_dir, import_rendered, monkeypatch
+    ):
+        ode = import_rendered(transient_matcher_dir, "ode")
+        obs_module = import_rendered(transient_matcher_dir, "observable")
+        seen = []
+
+        def fake_solve(diffeq, y0, t, x):
+            seen.append((list(x), list(y0)))
+            return SimpleNamespace(y=np.zeros(len(ode.V.NAMES)))
+
+        monkeypatch.setattr(obs_module, "solve_ode", fake_solve)
+        problem = obs_module.Observable()
+        assert problem.simulate(ode.param_values(), ode.initial_values()) is not False
+        assert len(seen) == len(problem.conditions) == 2
+
+        kf1, kr1 = ode.C.NAMES.index("kf1"), ode.C.NAMES.index("kr1")
+        A, B = ode.V.NAMES.index("A"), ode.V.NAMES.index("B")
+        c1 = problem.conditions.index("high_kf")
+        c2 = problem.conditions.index("high_init")
+
+        high_kf = seen[c1]
+        assert high_kf[0][kf1] == 2.5
+        assert high_kf[0][kr1] == 2.0
+        assert high_kf[1][A] == 0.0
+        assert high_kf[1][B] == 5.0
+
+        high_init = seen[c2]
+        assert high_init[0][kf1] == 1.0
+        assert high_init[0][kr1] == 2.0
+        assert high_init[1][A] == 3.0
+        assert high_init[1][B] == 5.0
+
+    def test_simulate_does_not_mutate_inputs(
+        self, transient_matcher_dir, import_rendered, monkeypatch
+    ):
+        ode = import_rendered(transient_matcher_dir, "ode")
+        obs_module = import_rendered(transient_matcher_dir, "observable")
+        monkeypatch.setattr(
+            obs_module,
+            "solve_ode",
+            lambda diffeq, y0, t, x: SimpleNamespace(y=np.zeros(len(ode.V.NAMES))),
+        )
+        x = ode.param_values()
+        y0 = ode.initial_values()
+        x_ref, y0_ref = list(x), list(y0)
+        problem = obs_module.Observable()
+        assert problem.simulate(x, y0) is not False
+        assert x == x_ref
+        assert y0 == y0_ref

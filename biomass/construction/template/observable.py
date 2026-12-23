@@ -58,9 +58,17 @@ class Observable(DifferentialEquation):
     def simulate(self, x: list, y0: list, _perturbation: dict = {}):
         if _perturbation:
             self.perturbation = _perturbation
+
+        x = x.copy()
+        y0 = y0.copy()
+
         # unperturbed steady state
 
+        x_base = x.copy()
+        y0_base = y0.copy()
         for i, condition in enumerate(self.conditions):
+            x = x_base.copy()
+            y0 = y0_base.copy()
             sol = solve_ode(self.diffeq, y0, self.t, tuple(x))
 
             if sol is None:
