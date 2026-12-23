@@ -481,3 +481,47 @@ def test_scipy_is_used_when_jit_does_not_apply():
         solve_ode(plain_function, TOY_Y0, t, TOY_PARAMS).y,
         solve_ode(plain_function, TOY_Y0, t, TOY_PARAMS, jit=False).y,
     )
+
+
+def test_complex_inputs_are_left_to_scipy():
+    # Casting them to float64 would drop the imaginary parts.
+    toy = ToyModel()
+    t = np.arange(11.0)
+    options = {"rtol": 1e-8, "atol": 1e-8}
+    y0 = np.array(TOY_Y0, dtype=complex) + [1e-3j, 0]
+    params = tuple(np.array(TOY_PARAMS, dtype=complex) + [0, 1e-3j, 0])
+    for method in ("LSODA", "BDF"):
+        assert numba_backend.solve_ode(toy.diffeq, y0, t, TOY_PARAMS, method, options) is (
+            NotImplemented
+        )
+        assert numba_backend.solve_ode(toy.diffeq, TOY_Y0, t, params, method, options) is (
+            NotImplemented
+        )
+    for y, x in ((y0, TOY_PARAMS), (TOY_Y0, params)):
+        assert (
+            numba_backend.get_steady_state(toy.diffeq, y, x, "zvode", options, 1.0, {}, 60.0)
+            is NotImplemented
+        )
+
+
+@pytest.mark.parametrize(
+    "integrator, options, jit_applies",
+    [
+        # get_steady_state's defaults for "vode" and "zvode".
+        ("vode", {"method": "bdf", "with_jacobian": True}, True),
+        ("zvode", {"method": "bdf", "with_jacobian": True}, True),
+        # The BDF port does not follow these, so scipy runs them.
+        ("vode", {"method": "adams", "with_jacobian": True}, False),
+        ("zvode", {"method": "bdf", "with_jacobian": False}, False),
+        ("vode", {"method": "bdf", "with_jacobian": True, "nsteps": 1000}, False),
+        # scipy's "lsoda" ignores "method" and "with_jacobian".
+        ("lsoda", {"method": "adams", "with_jacobian": False}, True),
+    ],
+)
+def test_integrator_options_the_jit_does_not_follow(integrator, options, jit_applies):
+    toy = ToyModel()
+    options = {"rtol": 1e-8, "atol": 1e-8, **options}
+    steady_state = numba_backend.get_steady_state(
+        toy.diffeq, TOY_Y0, TOY_PARAMS, integrator, options, 1.0, {"rtol": 1e-3}, 60.0
+    )
+    assert (steady_state is not NotImplemented) == jit_applies

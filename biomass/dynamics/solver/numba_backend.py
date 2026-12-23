@@ -27,8 +27,10 @@ __all__ = ["solve_ode", "get_steady_state"]
 logger = logging.getLogger(__name__)
 
 _SOLVER_OPTIONS = frozenset({"rtol", "atol", "max_step", "first_step"})
-# Options of scipy's ``ode`` integrators that only tune the integrator itself ("nsteps" is
-# honored by LSODA).
+# Further options of scipy's ``ode`` integrators. scipy's "lsoda" ignores "method" and
+# "with_jacobian", and the LSODA port honors "nsteps". "vode" and "zvode" use all three, and the
+# BDF port only stands in for them with "method" "bdf", "with_jacobian" true and the
+# default "nsteps".
 _IGNORED_INTEGRATOR_OPTIONS = frozenset({"method", "with_jacobian", "nsteps"})
 # Default "nsteps" of scipy's "lsoda" integrator: the maximum number of steps per call.
 _LSODA_NSTEPS = 500
@@ -115,6 +117,7 @@ def _as_float_vector(values) -> Optional[np.ndarray]:
         if np.iscomplexobj(values):
             return None
         array = np.array(values, dtype=np.float64)
+    except (TypeError, ValueError):
         return None
     return array if array.ndim == 1 else None
 
@@ -220,6 +223,7 @@ def get_steady_state(
     if not {"rtol", "atol", "equal_nan"}.issuperset(allclose_kws) or allclose_kws.get(
         "equal_nan", False
     ):
+        return NotImplemented
     y0 = _as_float_vector(y0)
     x = _as_float_vector(f_params)
     if y0 is None or x is None:

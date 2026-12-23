@@ -107,7 +107,9 @@ def get_steady_state(
     LSODA if ``integrator`` is "lsoda", or of scipy's BDF method for "vode" and "zvode".
     If ``diffeq`` cannot be compiled, or
     ``integrator_options`` has keys other than "rtol", "atol", "max_step", "first_step",
-    "method", "with_jacobian" and "nsteps", ``scipy.integrate.ode`` is used.
+    "method", "with_jacobian" and "nsteps", ``scipy.integrate.ode`` is used. So it is for
+    "vode" and "zvode" with a "method" other than "bdf", a false "with_jacobian" or any
+    "nsteps", which the BDF port does not follow.
 
     Parameters
     ----------
