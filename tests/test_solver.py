@@ -159,6 +159,16 @@ class NaNLater:
         return dydt
 
 
+class FastOscillator:
+    """y'' = -1e6 y: no steady state, and thousands of steps per unit of time."""
+
+    def diffeq(self, t, y, *x):
+        dydt = [0] * 2
+        dydt[0] = y[1]
+        dydt[1] = -1e6 * y[0]
+        return dydt
+
+
 TOY_PARAMS = (0.3, 0.2, 5.0)
 TOY_Y0 = [10.0, 0.0]
 
@@ -414,6 +424,22 @@ def test_get_steady_state_lsoda_nsteps():
             )
             != []
         )
+
+
+@pytest.mark.parametrize("integrator", ["lsoda", "vode", "zvode"])
+def test_get_steady_state_gives_up_after_nsteps(integrator):
+    # As scipy's integrators (default nsteps=500), fail as soon as one interval of length dt
+    # needs more than 500 steps, instead of integrating until maximum_wait_time.
+    toy = ToyModel()
+    get_steady_state(toy.diffeq, TOY_Y0, TOY_PARAMS, integrator=integrator)  # compile first
+    oscillator = FastOscillator()
+    for jit in (True, False):
+        start = time.perf_counter()
+        steady_state = get_steady_state(
+            oscillator.diffeq, [1.0, 0.0], (), integrator=integrator, maximum_wait_time=60, jit=jit
+        )
+        assert steady_state == []
+        assert time.perf_counter() - start < 30
 
 
 def test_get_steady_state_timeout():

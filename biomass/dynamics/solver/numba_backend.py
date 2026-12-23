@@ -28,12 +28,13 @@ logger = logging.getLogger(__name__)
 
 _SOLVER_OPTIONS = frozenset({"rtol", "atol", "max_step", "first_step"})
 # Further options of scipy's ``ode`` integrators. scipy's "lsoda" ignores "method" and
-# "with_jacobian", and the LSODA port honors "nsteps". "vode" and "zvode" use all three, and the
-# BDF port only stands in for them with "method" "bdf", "with_jacobian" true and the
-# default "nsteps".
+# "with_jacobian", and the LSODA port honors "nsteps". "vode" and "zvode" use all three; the
+# BDF port stands in for them only with "method" "bdf", "with_jacobian" true and no "nsteps",
+# and then applies the default "nsteps" to its own steps.
 _IGNORED_INTEGRATOR_OPTIONS = frozenset({"method", "with_jacobian", "nsteps"})
-# Default "nsteps" of scipy's "lsoda" integrator: the maximum number of steps per call.
-_LSODA_NSTEPS = 500
+# Default "nsteps" of scipy's "lsoda", "vode" and "zvode" integrators: the maximum number of
+# steps per call, that is, per interval of length dt.
+_DEFAULT_NSTEPS = 500
 
 
 class _Entry:
@@ -245,9 +246,9 @@ def get_steady_state(
     ):
         return NotImplemented
     rtol, atol = tolerances
+    nsteps = integrator_options.get("nsteps", _DEFAULT_NSTEPS)
     if integrator == "lsoda":
         # LSODA rejects negative values (scipy then reports a failed integration).
-        nsteps = integrator_options.get("nsteps", _LSODA_NSTEPS)
         if (
             max_step < 0
             or first_step < 0
@@ -256,7 +257,7 @@ def get_steady_state(
             or nsteps < 0
         ):
             return NotImplemented
-        nsteps = int(nsteps) or _LSODA_NSTEPS
+        nsteps = int(nsteps) or _DEFAULT_NSTEPS
     if max_step <= 0:
         max_step = np.inf
 
@@ -293,6 +294,7 @@ def get_steady_state(
             atol,
             max_step,
             first_step,
+            nsteps,
             ss_rtol,
             ss_atol,
             maximum_wait_time,

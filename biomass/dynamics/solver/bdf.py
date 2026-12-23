@@ -24,6 +24,7 @@ from .common import (
     STEP_SIZE_TOO_SMALL,
     SUCCESS,
     TIMEOUT,
+    TOO_MANY_STEPS,
     now,
 )
 
@@ -639,6 +640,7 @@ def bdf_solve_ivp(rhs, y0, p, t_eval, rtol, atol, max_step, first_step):
         types.float64[::1],
         types.float64,
         types.float64,
+        types.int64,
         types.float64,
         types.float64,
         types.float64,
@@ -646,17 +648,22 @@ def bdf_solve_ivp(rhs, y0, p, t_eval, rtol, atol, max_step, first_step):
     **JIT_OPTIONS_WITH_GIL,
 )
 def bdf_steady_state(
-    rhs, y0, p, dt, rtol, atol, max_step, first_step, ss_rtol, ss_atol, maximum_wait_time
+    rhs, y0, p, dt, rtol, atol, max_step, first_step, nsteps, ss_rtol, ss_atol, maximum_wait_time
 ):
     """
     Integrate from ``t = 0`` until two states ``dt`` apart satisfy
     ``np.allclose(y(t + dt), y(t), rtol=ss_rtol, atol=ss_atol)``.
 
+    As scipy's "vode" with ``nsteps``, the integration fails when one interval of length
+    ``dt`` needs more than ``nsteps`` (> 0) steps. VODE takes a different number of steps
+    from this BDF, so the two fail on similar but not identical problems.
+
     Returns
     -------
     status : int
         0 on success, -1 if the step size became too small,
-        -2 if ``maximum_wait_time`` seconds elapsed first.
+        -2 if ``maximum_wait_time`` seconds elapsed first,
+        -3 if an interval of length ``dt`` needed more than ``nsteps`` steps.
     y : ndarray
         The steady state; only valid if ``status == 0``.
     counters : ndarray
@@ -684,7 +691,11 @@ def bdf_steady_state(
     out = np.empty((n, 1))
     t_check = t0 + dt
     t = t0
+    n_steps = 0  # steps taken since the last check, as VODE's NST - NSLAST
     while True:
+        if n_steps >= nsteps:
+            return TOO_MANY_STEPS, y_prev, counters
+        n_steps += 1
         success, t, h_abs, order, n_equal_steps, lu_valid = _bdf_step(
             rhs,
             p,
@@ -726,3 +737,4 @@ def bdf_steady_state(
             if converged:
                 return SUCCESS, y_prev, counters
             t_check += dt
+            n_steps = 0
