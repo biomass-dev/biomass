@@ -174,6 +174,74 @@ def _add_observables(program: syntax.Program, model: ir.Model) -> None:
         model.observables[obs.name] = ir.Observable(name=obs.name, expression=expr)
 
 
+def _target_label(ref: ir.SpeciesRef | ir.ParamRef) -> str:
+    """Return a string label for a target reference, used in cycle error messages."""
+    if isinstance(ref, ir.SpeciesRef):
+        return f"u[{ref.name}]"
+    elif isinstance(ref, ir.ParamRef):
+        return f"p[{ref.name}]"
+    else:
+        raise TypeError(f"Unexpected reference type: {type(ref)}")
+
+
+def _check_condition_cycles(
+    config: syntax.ConditionConfig,
+    assignments: list[tuple[ir.SpeciesRef | ir.ParamRef, ir.Expr]],
+) -> None:
+    """Check for cyclic references in a condition's assignments.
+
+    Raises a ValueError if any assignment references itself or if there is a
+    cycle of assignments that reference each other.
+    """
+    # (kind, name) -> index of the assignment in the list
+    assigned_at: dict[tuple[str, str], int] = {}
+    for idx, (ref, _) in enumerate(assignments):
+        kind = "species" if isinstance(ref, ir.SpeciesRef) else "parameter"
+        assigned_at[(kind, ref.name)] = idx
+
+    # dependencies: index -> set of indices of assignments it reads from
+    deps = {idx: set() for idx in range(len(assignments))}
+    for idx, (_, expr) in enumerate(assignments):
+        refs = ir.collect_refs(expr)
+        for kind, names in (("parameter", refs["parameters"]), ("species", refs["species"])):
+            for name in names:
+                dep_idx = assigned_at.get((kind, name))
+                if dep_idx is not None:
+                    deps[idx].add(dep_idx)
+
+    UNVISITED, VISITING, DONE = 0, 1, 2
+    state = [UNVISITED] * len(assignments)
+    path = []
+
+    def visit(node: int) -> None:
+        if state[node] == DONE:
+            return
+        if state[node] == VISITING:
+            cycle_path = path[path.index(node) :] + [node]
+
+            if len(cycle_path) == 2:
+                raise ValueError(
+                    f"{_target_label(assignments[node][0])} references itself in "
+                    f"simulation configuration {config.name} at line {config.line}"
+                )
+            else:
+                labels = " -> ".join(_target_label(assignments[n][0]) for n in cycle_path)
+                raise ValueError(
+                    f"Cyclic reference in simulation configuration {config.name} "
+                    f"at line {config.line}: {labels}"
+                )
+
+        state[node] = VISITING
+        path.append(node)
+        for dep in deps[node]:
+            visit(dep)
+        path.pop()
+        state[node] = DONE
+
+    for idx in range(len(assignments)):
+        visit(idx)
+
+
 def _condition_group(
     config: syntax.ConditionConfig, model: ir.Model
 ) -> list[tuple[ir.SpeciesRef | ir.ParamRef, ir.Expr]]:
@@ -201,6 +269,9 @@ def _condition_group(
             )
 
         processed_refs.add(ref_id)
+
+    # check for cyclic references in the assignments within this condition
+    _check_condition_cycles(config, condition_config)
 
     return condition_config
 

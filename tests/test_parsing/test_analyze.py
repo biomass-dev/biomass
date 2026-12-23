@@ -191,6 +191,40 @@ class TestSimulationConfigs:
         with pytest.raises(ValueError, match="Unknown subscript target 'init'"):
             build_model("@sim condition c: p[kf] = init[A]")
 
+    def test_self_referential_condition_raises(self, build_model):
+        with pytest.raises(ValueError, match="references itself"):
+            build_model("@sim condition c: p[kf] = 2 * p[kf]")
+
+        with pytest.raises(ValueError, match="references itself"):
+            build_model("@sim condition c: init[A] = u[A] + 1")
+
+    def test_cyclic_condition_raises(self, build_model):
+        with pytest.raises(ValueError, match="Cyclic reference"):
+            build_model("@sim condition c: p[kf] = 2 * p[kr]; p[kr] = 3 * p[kf]")
+
+        with pytest.raises(ValueError, match="Cyclic reference"):
+            build_model("@sim condition c: init[A] = 2 * u[B]; init[B] = 3 * u[A]")
+
+        with pytest.raises(ValueError, match="Cyclic reference"):
+            build_model(
+                "@sim condition c: p[kf] = 2 * p[kr]; p[kr] = 3 * p[kj]; p[kj] = 4 * p[kf]"
+            )
+
+    def test_acyclic_condition_within_group_does_not_raise(self, build_model):
+        model = build_model("@sim condition c: init[A] = 1; init[B] = u[A]")
+        assert "c" in model.simulation.conditions
+
+    def test_cyclic_condition_across_conditions_does_not_raise(self, build_model):
+        model = build_model(
+            "@sim condition c1: p[kf] = 2 * p[kr]\n@sim condition c2: p[kr] = 4 * p[kf]"
+        )
+        assert "c1" in model.simulation.conditions
+        assert "c2" in model.simulation.conditions
+
+    def test_cycle_detection_differentiates_between_init_and_param(self, build_model):
+        model = build_model("@sim condition c1: p[kf] = 2 * p[kr]; init[kr] = 2 * p[kf]")
+        assert "c1" in model.simulation.conditions
+
 
 class TestAdds:
     def test_add_species(self, build_model):
