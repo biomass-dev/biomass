@@ -38,11 +38,17 @@ __all__ = [
 # ZeroDivisionError, and the integrators then reject the step or report a failure.
 JIT_OPTIONS = {"cache": True, "nogil": True, "error_model": "numpy"}
 
-# Reading the wall clock needs the GIL (object mode), so code that does it keeps the GIL.
+# For code that reads the wall clock (:func:`now`, an object-mode block). numba would also
+# compile it with ``nogil=True``, taking the GIL back for the block, but warns that object mode
+# prevents parallel execution; such code keeps the GIL instead.
 JIT_OPTIONS_WITH_GIL = {**JIT_OPTIONS, "nogil": False}
 
-# ``rhs(t, y, p) -> dydt``: the model's right-hand side as compiled by :mod:`.translate`.
-RHS_SIGNATURE = types.float64[::1](types.float64, types.float64[::1], types.float64[::1])
+# ``rhs(t, y, p, dydt)``: the model's right-hand side as compiled by :mod:`.translate`. It
+# writes into ``dydt``, a work array of the integrator, instead of returning a new array:
+# allocating one per call costs as much as the rest of an LSODA step on small models.
+RHS_SIGNATURE = types.void(
+    types.float64, types.float64[::1], types.float64[::1], types.float64[::1]
+)
 # The integrators take the RHS as a first-class function, so they are compiled once, cached on
 # disk, and reused for every model.
 RHS_TYPE = types.FunctionType(RHS_SIGNATURE)

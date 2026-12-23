@@ -1,5 +1,6 @@
 """Tests of the numba fast path of ``biomass.dynamics.solver``."""
 
+import functools
 import os
 import subprocess
 import sys
@@ -44,16 +45,38 @@ def jit_cache_dir(tmp_path_factory):
         os.environ["XDG_CACHE_HOME"] = previous
 
 
-def _assert_trajectories_close(actual, desired, rtol, atol):
+# Tolerances of the reference solutions that measure the error of scipy's integration.
+_TIGHT = {"rtol": 1e-12, "atol": 1e-14}
+
+
+def _assert_trajectories_close(actual, desired, rtol, atol, reference=None):
     """Assert ``|actual - desired| <= rtol * max|desired| + atol`` for every species.
 
     The relative part uses each species' largest value over time; ``atol`` covers species
     near zero, which both integrations only resolve to their absolute tolerance (1e-8).
+
+    With a much more accurate ``reference``, ``10 * max|desired - reference|`` is allowed
+    on top: the error of the integration that gave ``desired``. On problems that amplify
+    rounding (nfkb_pathway; the jumps of a stiff van der Pol oscillator), rounding that
+    differs between platforms (libm, LAPACK, fused multiply-adds) moves either integration
+    by as much as its error, so they cannot be expected to agree more closely than that.
     """
     assert actual.shape == desired.shape
     scale = np.max(np.abs(desired), axis=-1, keepdims=True)
-    bound = np.broadcast_to(rtol * scale + atol, desired.shape)
-    np.testing.assert_array_less(np.abs(actual - desired), bound)
+    bound = rtol * scale + atol
+    if reference is not None:
+        bound = bound + 10 * np.max(np.abs(desired - reference), axis=-1, keepdims=True)
+    np.testing.assert_array_less(np.abs(actual - desired), np.broadcast_to(bound, desired.shape))
+
+
+@functools.lru_cache(maxsize=None)
+def _accurate_solution(name):
+    """Solution of a bundled model by scipy's LSODA with the tolerances ``_TIGHT``."""
+    model = create_model(f"biomass.models.{name}")
+    args = (model.problem.diffeq, model.ival(), model.problem.t, tuple(model.pval()))
+    sol = solve_ode(*args, method="LSODA", options=_TIGHT, jit=False)
+    assert sol is not None
+    return sol.y
 
 
 def _solve_with_numba(diffeq, y0, t, f_params, method):
@@ -111,6 +134,15 @@ class ToyModel:
         return dydt
 
 
+class ToyModelReturningArray(ToyModel):
+    """ToyModel returning a new array, which the translated RHS copies into its output."""
+
+    def diffeq(self, t, y, *x):
+        v = self.flux(t, y, x)
+        a = -v[1] + v[2] * self._saturation(y[V.B], x[C.K])
+        return np.array([a, -a])
+
+
 class BlowUp:
     def diffeq(self, t, y, *x):
         dydt = [0] * 1
@@ -137,25 +169,33 @@ TOY_Y0 = [10.0, 0.0]
 
 
 @njit(RHS_SIGNATURE)
-def _robertson(t, y, p):
-    out = np.empty(3)
-    out[0] = -p[0] * y[0] + p[1] * y[1] * y[2]
-    out[1] = p[0] * y[0] - p[1] * y[1] * y[2] - p[2] * y[1] ** 2
-    out[2] = p[2] * y[1] ** 2
-    return out
+def _robertson(t, y, p, dydt):
+    dydt[0] = -p[0] * y[0] + p[1] * y[1] * y[2]
+    dydt[1] = p[0] * y[0] - p[1] * y[1] * y[2] - p[2] * y[1] ** 2
+    dydt[2] = p[2] * y[1] ** 2
 
 
 @njit(RHS_SIGNATURE)
-def _forced_decay(t, y, p):
-    return -p[0] * y + np.sin(t)
+def _forced_decay(t, y, p, dydt):
+    for i in range(y.size):
+        dydt[i] = -p[0] * y[i] + np.sin(t)
 
 
 @njit(RHS_SIGNATURE)
-def _van_der_pol(t, y, p):
-    out = np.empty(2)
-    out[0] = y[1]
-    out[1] = p[0] * (1 - y[0] ** 2) * y[1] - y[0]
-    return out
+def _van_der_pol(t, y, p, dydt):
+    dydt[0] = y[1]
+    dydt[1] = p[0] * (1 - y[0] ** 2) * y[1] - y[0]
+
+
+def _scipy_fun(rhs, p):
+    """``fun(t, y)`` for scipy from a numba RHS that writes into its last argument."""
+
+    def fun(t, y):
+        dydt = np.empty(y.size)
+        rhs(t, np.ascontiguousarray(y), p, dydt)
+        return dydt
+
+    return fun
 
 
 @pytest.mark.parametrize(
@@ -178,7 +218,7 @@ def test_bdf_matches_scipy_bdf(rhs, y0, p, t_eval, rtol, atol):
     y0 = np.asarray(y0)
     p = np.asarray(p)
     expected = solve_ivp(
-        lambda t, y: rhs(t, np.ascontiguousarray(y), p),
+        _scipy_fun(rhs, p),
         (t_eval[0], t_eval[-1]),
         y0,
         method="BDF",
@@ -219,15 +259,10 @@ def test_lsoda_matches_scipy_lsoda(rhs, y0, p, t_eval, rtol, atol):
     # amplify that to differences of the order of the tolerances, so compare loosely.
     y0 = np.asarray(y0)
     p = np.asarray(p)
-    expected = solve_ivp(
-        lambda t, y: rhs(t, np.ascontiguousarray(y), p),
-        (t_eval[0], t_eval[-1]),
-        y0,
-        method="LSODA",
-        t_eval=t_eval,
-        rtol=rtol,
-        atol=atol,
-    )
+    span = (t_eval[0], t_eval[-1])
+    fun = _scipy_fun(rhs, p)
+    expected = solve_ivp(fun, span, y0, method="LSODA", t_eval=t_eval, rtol=rtol, atol=atol)
+    accurate = solve_ivp(fun, span, y0, method="LSODA", t_eval=t_eval, **_TIGHT)
     status, y, counters = lsoda_solve_ivp(
         rhs, y0, p, t_eval, rtol, np.full(y0.size, atol), np.inf, 0.0
     )
@@ -235,7 +270,7 @@ def test_lsoda_matches_scipy_lsoda(rhs, y0, p, t_eval, rtol, atol):
     # Same work, up to the step sequences diverging after rounding differences.
     assert abs(counters[0] - expected.nfev) <= 0.25 * expected.nfev
     assert abs(counters[1] - expected.njev) <= 0.25 * expected.njev + 2
-    _assert_trajectories_close(y, expected.y, rtol=100 * rtol, atol=100 * atol)
+    _assert_trajectories_close(y, expected.y, 100 * rtol, 100 * atol, accurate.y)
 
 
 # ---------------------------------------------------------------------------
@@ -250,6 +285,9 @@ def test_translated_rhs_matches_python(name):
     translated = translate_diffeq(model.problem.diffeq, len(x))
     rng = np.random.default_rng(0)
     y0 = np.asarray(model.ival(), dtype=float)
+    # The derivatives and the fluxes are written into arrays of the caller: no allocation.
+    assert translated.n_out == y0.size
+    assert "_jit_np.zeros" not in translated.source and "_jit_np.full" not in translated.source
     for trial in range(4):
         y = y0 * (1 + rng.random(y0.size)) + rng.random(y0.size)
         t = float(rng.uniform(0, 100))
@@ -258,9 +296,12 @@ def test_translated_rhs_matches_python(name):
             perturbation = {int(rng.integers(1, translated.n_flux)): 1.5}
         model.problem.perturbation = perturbation
         expected = np.asarray(model.problem.diffeq(t, y, *x), dtype=float)
-        np.testing.assert_array_equal(
-            translated.rhs(t, y, translated.pack(x, perturbation)), expected
-        )
+        p = translated.pack(x, perturbation)
+        # Twice with the same arrays: nothing may leak from a previous call.
+        dydt = np.full(y0.size, np.nan)
+        for _ in range(2):
+            translated.rhs(t, y, p, dydt)
+            np.testing.assert_array_equal(dydt, expected)
     model.problem.perturbation = {}
 
 
@@ -293,7 +334,9 @@ def test_solve_ode_matches_scipy(name, method):
     np.testing.assert_allclose(sol.t, model.problem.t)
     # The public function took the numba path.
     np.testing.assert_array_equal(sol.y, _solve_with_numba(*args, method).y)
-    _assert_trajectories_close(sol.y, expected.y, rtol=_RTOL_VS_SCIPY[method], atol=1e-8)
+    _assert_trajectories_close(
+        sol.y, expected.y, _RTOL_VS_SCIPY[method], 1e-8, _accurate_solution(name)
+    )
 
 
 @pytest.mark.parametrize("method", ["LSODA", "BDF"])
@@ -318,6 +361,16 @@ def test_toy_model_with_helper_and_perturbation(method):
         expected = solve_ode(toy.diffeq, TOY_Y0, t, TOY_PARAMS, method=method, jit=False)
         sol = _solve_with_numba(toy.diffeq, TOY_Y0, t, TOY_PARAMS, method)
         _assert_trajectories_close(sol.y, expected.y, rtol=_RTOL_VS_SCIPY[method], atol=1e-8)
+
+
+@pytest.mark.parametrize("method", ["LSODA", "BDF"])
+def test_rhs_returning_a_new_array(method):
+    model = ToyModelReturningArray()
+    translated = translate_diffeq(model.diffeq, len(TOY_PARAMS))
+    assert translated.n_out is None and translated.n_work > 0
+    sol = _solve_with_numba(model.diffeq, TOY_Y0, range(50), TOY_PARAMS, method)
+    expected = _solve_with_numba(ToyModel().diffeq, TOY_Y0, range(50), TOY_PARAMS, method)
+    np.testing.assert_array_equal(sol.y, expected.y)
 
 
 @pytest.mark.parametrize("options", [{"max_step": 0.5}, {"first_step": 1e-3}])

@@ -58,8 +58,10 @@ def _verify(
         return None
     if expected.shape != y0.shape:
         return None  # scipy reports the shape mismatch
-    got = translated.rhs(t0, y0.copy(), p)
-    if got.shape != y0.shape:
+    got = np.full(y0.size, np.nan)
+    try:
+        translated.rhs(t0, y0.copy(), p, got)
+    except Exception:
         return False
     scale = float(np.max(np.abs(expected), initial=0.0))
     return bool(np.allclose(got, expected, rtol=1e-7, atol=1e-10 * scale, equal_nan=True))
@@ -86,7 +88,8 @@ def _compiled_rhs(
             translated = None
         entry = _registry[key] = _Entry(translated)
     translated = entry.translated
-    if translated is None:
+    # The RHS writes n_out derivatives without bounds checks, so their number must be right.
+    if translated is None or translated.n_out not in (None, y0.size):
         return None
     p = translated.pack(x, getattr(obj, "perturbation", None))
     if p is None:
@@ -138,9 +141,7 @@ def _tolerances(rtol, atol, n: int) -> Optional[tuple[float, np.ndarray]]:
     return rtol, atol
 
 
-def solve_ode(
-    diffeq: Callable, y0, t, f_params: tuple, method: str, options: dict
-) -> Optional[OdeResult]:
+def solve_ode(diffeq: Callable, y0, t, f_params: tuple, method: str, options: dict) -> Optional[OdeResult]:
     """LSODA or BDF integration with numba; see :func:`biomass.dynamics.solver.solve_ode`."""
     if method not in ("LSODA", "BDF") or not _SOLVER_OPTIONS.issuperset(options):
         return NotImplemented
@@ -175,7 +176,7 @@ def solve_ode(
     status, y, counters = integrate(rhs, y0, p, t_eval, rtol, atol, max_step, first_step)
     if status != SUCCESS:
         return None
-    nfev, njev, nlu = (int(c) for c in counters)
+    nfev, njev, nlu = map(int, counters)
     return OdeResult(
         t=t_eval,
         y=y,
@@ -207,17 +208,13 @@ def get_steady_state(
         return NotImplemented
     if not (_SOLVER_OPTIONS | _IGNORED_INTEGRATOR_OPTIONS).issuperset(integrator_options):
         return NotImplemented
-    if not {"rtol", "atol", "equal_nan"}.issuperset(allclose_kws) or allclose_kws.get(
-        "equal_nan", False
-    ):
+    if not {"rtol", "atol", "equal_nan"}.issuperset(allclose_kws) or allclose_kws.get("equal_nan", False):
         return NotImplemented
     y0 = _as_float_vector(y0)
     x = _as_float_vector(f_params)
     if y0 is None or x is None:
         return NotImplemented
-    tolerances = _tolerances(
-        integrator_options.get("rtol"), integrator_options.get("atol"), y0.size
-    )
+    tolerances = _tolerances(integrator_options.get("rtol"), integrator_options.get("atol"), y0.size)
     # scipy's ode integrators read 0 as "no limit" and "choose automatically".
     max_step = _real(integrator_options.get("max_step", 0.0))
     first_step = _real(integrator_options.get("first_step", 0.0))

@@ -7,7 +7,8 @@ Jacobian of ``scipy.integrate._ivp.common.num_jac``, so that the whole integrati
 loop runs as compiled code instead of one Python call per step.
 
 The right-hand side must be a numba function compiled with :data:`~.common.RHS_SIGNATURE`,
-i.e. ``rhs(t, y, p) -> dydt`` with ``float64`` scalars and contiguous ``float64`` arrays.
+i.e. ``rhs(t, y, p, dydt)`` writing into ``dydt``, with ``float64`` scalars and contiguous
+``float64`` arrays.
 It is passed to the integrators as a first-class function, so they are compiled once,
 cached on disk, and reused for every model.
 """
@@ -147,10 +148,11 @@ def _lu_solve(lu, piv, b):
 
 
 @njit(**JIT_OPTIONS)
-def _num_jac(rhs, p, t, y, f, threshold, factor, jac, y_work):
+def _num_jac(rhs, p, t, y, f, threshold, factor, jac, y_work, f_new):
     """Dense finite-difference Jacobian (``scipy ... common.num_jac``).
 
-    ``jac`` and ``factor`` are updated in place. Returns the number of RHS evaluations.
+    ``jac`` and ``factor`` are updated in place; ``y_work`` and ``f_new`` are work arrays.
+    Returns the number of RHS evaluations.
     """
     n = y.size
     nfev = 0
@@ -170,7 +172,7 @@ def _num_jac(rhs, p, t, y, f, threshold, factor, jac, y_work):
     y_work[:] = y
     for j in range(n):
         y_work[j] = y[j] + h[j]
-        f_new = rhs(t, y_work, p)
+        rhs(t, y_work, p, f_new)
         nfev += 1
         for i in range(n):
             jac[i, j] = f_new[i] - f[i]
@@ -181,7 +183,7 @@ def _num_jac(rhs, p, t, y, f, threshold, factor, jac, y_work):
             new_factor = NUM_JAC_FACTOR_INCREASE * factor[j]
             h_new = (y[j] + new_factor * y_scale[j]) - y[j]
             y_work[j] = y[j] + h_new
-            f_new = rhs(t, y_work, p)
+            rhs(t, y_work, p, f_new)
             nfev += 1
             max_ind, max_diff_new = _abs_argmax(f_new, f)
             scale_new = max(abs(f[max_ind]), abs(f_new[max_ind]))
@@ -223,7 +225,8 @@ def _select_initial_step(rhs, p, t0, y0, t_bound, max_step, f0, direction, rtol,
         h0 = 0.01 * d0 / d1
     h0 = min(h0, interval_length)
     y1 = y0 + h0 * direction * f0
-    f1 = rhs(t0 + h0 * direction, y1, p)
+    f1 = np.empty(n)
+    rhs(t0 + h0 * direction, y1, p, f1)
     d2 = _scaled_rms(f1 - f0, scale, 1.0) / h0
     if d1 <= 1e-15 and d2 <= 1e-15:
         h1 = max(1e-6, h0 * 1e-3)
@@ -265,10 +268,10 @@ def _change_d(d, order, factor):
 
 
 @njit(**JIT_OPTIONS)
-def _solve_bdf_system(rhs, p, t_new, y_predict, c, psi, lu, piv, scale, tol, y, d, dy):
+def _solve_bdf_system(rhs, p, t_new, y_predict, c, psi, lu, piv, scale, tol, y, d, dy, f):
     """Newton iterations for the BDF algebraic system.
 
-    ``y`` and ``d`` receive the solution and its correction. Returns ``(converged, n_iter, nfev)``.
+    ``y`` and ``d`` receive the solution and its correction; ``dy`` and ``f`` are work arrays. Returns ``(converged, n_iter, nfev)``.
     """
     n = y.size
     y[:] = y_predict
@@ -280,7 +283,7 @@ def _solve_bdf_system(rhs, p, t_new, y_predict, c, psi, lu, piv, scale, tol, y, 
     nfev = 0
     k = 0
     for k in range(NEWTON_MAXITER):
-        f = rhs(t_new, y, p)
+        rhs(t_new, y, p, f)
         nfev += 1
         if not np.all(np.isfinite(f)):
             break
@@ -344,6 +347,8 @@ def _bdf_step(
     d = work[4]
     dy = work[5]
     y_work = work[6]
+    f = work[7]
+    f_new = work[8]
 
     min_step = 10 * abs(np.nextafter(t, direction * np.inf) - t)
     if h_abs > max_step:
@@ -404,18 +409,16 @@ def _bdf_step(
                 lu_valid = True
 
             converged, n_iter, nfev = _solve_bdf_system(
-                rhs, p, t_new, y_predict, c, psi, LU, piv, scale, newton_tol, y_new, d, dy
+                rhs, p, t_new, y_predict, c, psi, LU, piv, scale, newton_tol, y_new, d, dy, f
             )
             counters[_NFEV] += nfev
 
             if not converged:
                 if current_jac:
                     break
-                f = rhs(t_new, y_predict, p)
+                rhs(t_new, y_predict, p, f)
                 counters[_NFEV] += 1
-                counters[_NFEV] += _num_jac(
-                    rhs, p, t_new, y_predict, f, atol, jac_factor, J, y_work
-                )
+                counters[_NFEV] += _num_jac(rhs, p, t_new, y_predict, f, atol, jac_factor, J, y_work, f_new)
                 counters[_NJEV] += 1
                 lu_valid = False
                 current_jac = True
@@ -510,7 +513,8 @@ def _dense_output(t, h, order, D, t_eval, out, col):
 def _initialize(rhs, p, t0, y0, t_bound, direction, max_step, first_step, rtol, atol, counters):
     """Equivalent of ``BDF.__init__``. Returns ``(D, J, jac_factor, h_abs, newton_tol)``."""
     n = y0.size
-    f = rhs(t0, y0, p)
+    f = np.empty(n)
+    rhs(t0, y0, p, f)
     counters[_NFEV] += 1
     if first_step > 0:
         h_abs = first_step
@@ -521,9 +525,10 @@ def _initialize(rhs, p, t0, y0, t_bound, direction, max_step, first_step, rtol, 
 
     J = np.empty((n, n))
     jac_factor = np.full(n, EPS**0.5)
-    f_jac = rhs(t0, y0, p)
+    f_jac = np.empty(n)
+    rhs(t0, y0, p, f_jac)
     counters[_NFEV] += 1
-    counters[_NFEV] += _num_jac(rhs, p, t0, y0, f_jac, atol, jac_factor, J, y0.copy())
+    counters[_NFEV] += _num_jac(rhs, p, t0, y0, f_jac, atol, jac_factor, J, y0.copy(), np.empty(n))
     counters[_NJEV] += 1
 
     D = np.zeros((MAX_ORDER + 3, n))
@@ -581,7 +586,7 @@ def bdf_solve_ivp(rhs, y0, p, t_eval, rtol, atol, max_step, first_step):
     )
     LU = np.empty((n, n))
     piv = np.zeros(n, dtype=np.int64)
-    work = np.empty((7, n))
+    work = np.empty((9, n))
     order = 1
     n_equal_steps = 0
     lu_valid = False
@@ -638,9 +643,7 @@ def bdf_solve_ivp(rhs, y0, p, t_eval, rtol, atol, max_step, first_step):
     ),
     **JIT_OPTIONS_WITH_GIL,
 )
-def bdf_steady_state(
-    rhs, y0, p, dt, rtol, atol, max_step, first_step, ss_rtol, ss_atol, maximum_wait_time
-):
+def bdf_steady_state(rhs, y0, p, dt, rtol, atol, max_step, first_step, ss_rtol, ss_atol, maximum_wait_time):
     """
     Integrate from ``t = 0`` until two states ``dt`` apart satisfy
     ``np.allclose(y(t + dt), y(t), rtol=ss_rtol, atol=ss_atol)``.
@@ -668,7 +671,7 @@ def bdf_steady_state(
     )
     LU = np.empty((n, n))
     piv = np.zeros(n, dtype=np.int64)
-    work = np.empty((7, n))
+    work = np.empty((9, n))
     order = 1
     n_equal_steps = 0
     lu_valid = False

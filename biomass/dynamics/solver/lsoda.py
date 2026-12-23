@@ -31,7 +31,9 @@ Two drivers reproduce the two ways biomass calls scipy's LSODA:
 * :func:`lsoda_steady_state` is ``scipy.integrate.ode`` with the "lsoda" integrator called
   with ``integrate(t + dt)`` until the state stops changing (``ITASK = 1``).
 
-The right-hand side is a numba function compiled with :data:`~.common.RHS_SIGNATURE`.
+The right-hand side is a numba function compiled with :data:`~.common.RHS_SIGNATURE`; it
+writes the derivatives into work arrays of the integrator (``savf``, and ``acor`` for the
+Jacobian), as in ODEPACK.
 
 Array indices of the method coefficients and of the Nordsieck array ``yh`` start at 1, as in
 ODEPACK (index 0 is unused), so that orders and array indices are the same numbers.
@@ -430,15 +432,16 @@ def _prja(rhs, p, s):
     r0 = 1000.0 * abs(h) * ETA * n * fac
     if r0 == 0.0:
         r0 = 1.0
+    # As in ODEPACK, acor holds f(t, y + r e_j) (FTEM); the corrector resets it afterwards.
     for j in range(n):
         yj = y[j]
         r = max(SQRTETA * abs(yj), r0 / ewt[j])
         y[j] += r
         fac = -hl0 / r
-        ftem = rhs(tn, y, p)
+        rhs(tn, y, p, acor)
         col = wm[j]
         for i in range(n):
-            col[i] = (ftem[i] - savf[i]) * fac
+            col[i] = (acor[i] - savf[i]) * fac
         y[j] = yj
     iw[_NFE] += n
     rw[_PDNORM] = _fnorm(wm, ewt) / abs(hl0)
@@ -478,7 +481,7 @@ def _correction(rhs, p, s, pnorm, delp, told, ncf, rh):
     dl = 0.0
     for i in range(n):
         y[i] = yh[1, i]
-    savf[:] = rhs(tn, y, p)
+    rhs(tn, y, p, savf)
     iw[_NFE] += 1
     while True:
         if m == 0:
@@ -542,11 +545,11 @@ def _correction(rhs, p, s, pnorm, delp, told, ncf, rh):
             dl = 0.0
             for i in range(n):
                 y[i] = yh[1, i]
-            savf[:] = rhs(tn, y, p)
+            rhs(tn, y, p, savf)
             iw[_NFE] += 1
         else:
             delp = dl
-            savf[:] = rhs(tn, y, p)
+            rhs(tn, y, p, savf)
             iw[_NFE] += 1
     return 0, dl, delp, ncf, rh, m
 
@@ -863,7 +866,7 @@ def _stoda(rhs, p, s):
         rw[_H] *= rh
         for i in range(n):
             y[i] = yh[1, i]
-        savf[:] = rhs(rw[_TN], y, p)
+        rhs(rw[_TN], y, p, savf)
         iw[_NFE] += 1
         h = rw[_H]
         for i in range(n):
@@ -884,6 +887,7 @@ def _start(rhs, p, s, t0, y0, tout, h0, rtol, atol, hmxi):
     ``[t0, tout]``. Returns a status code.
     """
     iw, rw, yh, ewt = s[0], s[1], s[2], s[4]
+    f0 = s[5]  # savf, free until the first step
     n = y0.size
     rw[_HMXI] = hmxi
     rw[_HMIN] = 0.0
@@ -898,7 +902,7 @@ def _start(rhs, p, s, t0, y0, tout, h0, rtol, atol, hmxi):
     iw[_MITER] = 0
     iw[_METH] = 1
 
-    f0 = rhs(t0, y0, p)
+    rhs(t0, y0, p, f0)
     iw[_NFE] = 1
     for i in range(n):
         yh[1, i] = y0[i]
@@ -1098,9 +1102,7 @@ def lsoda_solve_ivp(rhs, y0, p, t_eval, rtol, atol, max_step, first_step):
     ),
     **JIT_OPTIONS_WITH_GIL,
 )
-def lsoda_steady_state(
-    rhs, y0, p, dt, rtol, atol, max_step, first_step, mxstep, ss_rtol, ss_atol, maximum_wait_time
-):
+def lsoda_steady_state(rhs, y0, p, dt, rtol, atol, max_step, first_step, mxstep, ss_rtol, ss_atol, maximum_wait_time):
     """
     Integrate from ``t = 0`` until two states ``dt`` apart satisfy
     ``np.allclose(y(t + dt), y(t), rtol=ss_rtol, atol=ss_atol)``.
