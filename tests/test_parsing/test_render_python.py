@@ -147,7 +147,7 @@ class TestSyntheticModel:
         assert "x[C.kf1] = 1.0" in text
         assert "x[C.kr1] = 2.0" in text
 
-        assert "x[C.kr2] = 1.0" in text
+        assert "x[C.kr2] = 2.0" in text
         assert "y0[V.A] = 0.0" in text
 
     def test_param_and_species_lists(self, rendered):
@@ -349,3 +349,31 @@ class TestTransientConditionsMatchEngine:
         assert problem.simulate(x, y0) is not False
         assert x == x_ref
         assert y0 == y0_ref
+
+
+class TestConstrainedParamDefaults:
+    TEXT = "A <--> B | kf=2.5, kr=3\nC <--> D | 1\n"
+
+    @pytest.fixture
+    def rendered(self, tmp_path, build_model, lang):
+        dest = tmp_path / "model"
+        render_model(build_model(self.TEXT), dest, lang=lang)
+        return dest
+
+    def test_param_values_use_source_value(self, rendered, import_rendered):
+        ode = import_rendered(rendered, "ode")
+        params = dict(zip(ode.C.NAMES, ode.param_values()))
+        assert params["kf1"] == 2.5
+        assert params["kr1"] == 3.0
+        assert params["kf2"] == 2.5
+        assert params["kr2"] == 3.0
+
+    def test_ode_carries_constraint_comment(self, rendered):
+        text = (rendered / "ode.py").read_text()
+        assert "x[C.kf2] = 2.5  # constrained by kf1" in text
+        assert "x[C.kr2] = 3.0  # constrained by kr1" in text
+
+    def test_search_param_constraints_unchanged(self, rendered):
+        text = (rendered / "search_param.py").read_text()
+        assert "x[C.kf2] = x[C.kf1]" in text
+        assert "x[C.kr2] = x[C.kr1]" in text

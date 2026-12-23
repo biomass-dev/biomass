@@ -70,9 +70,11 @@ def _condition_statements(
     return statements or [target.noop]
 
 
-def _constraint_lines(model: ir.Model, alg: InfixAlgebra) -> list[str]:
+def constraint_source_params(model: ir.Model) -> dict[str, str]:
+    """Map constrained parameter names to the source reaction parameter names."""
+
     line_of_reaction = {reaction_id: line for line, reaction_id in model.line_to_reaction.items()}
-    lines = []
+    sources: dict[str, str] = {}
     for param in model.parameters.values():
         target_id = param.constraint_reaction_id
         if target_id is None:
@@ -85,9 +87,15 @@ def _constraint_lines(model: ir.Model, alg: InfixAlgebra) -> list[str]:
             raise ValueError(
                 f"Cannot find the source reaction of constrained parameter {param.name!r}"
             )
-        rhs = alg.notation.param.format(name=f"{param.base_name}{line_of_reaction[target_id]}")
-        lines.append(_assign(alg.notation.param, rhs, name=param.name))
-    return lines
+        sources[param.name] = f"{param.base_name}{line_of_reaction[target_id]}"
+    return sources
+
+
+def _constraint_lines(sources: dict[str, str], alg: InfixAlgebra) -> list[str]:
+    return [
+        _assign(alg.notation.param, alg.notation.param.format(name=src), name=name)
+        for name, src in sources.items()
+    ]
 
 
 def _idx_param_lines(model: ir.Model) -> list[str]:
@@ -110,6 +118,8 @@ def _shared(model: ir.Model, target: Target) -> dict[str, list[str]]:
     species_names = model.species_names()
     param_names = model.parameter_names()
     dydt = model.differential_equations()
+
+    constraint_sources = constraint_source_params(model)
 
     # default to a 'control' condition when none was given to match the previous engine's behavior
     conditions = [
@@ -134,7 +144,16 @@ def _shared(model: ir.Model, target: Target) -> dict[str, list[str]]:
             for spec in species_names
         ],
         "param_lines": [
-            _assign(alg.notation.param, format_num(model.parameters[param].value), name=param)
+            _assign(
+                alg.notation.param,
+                format_num(model.parameters[(constraint_sources.get(param, param))].value),
+                name=param,
+            )
+            + (
+                f"  # constrained by {constraint_sources[param]}"
+                if param in constraint_sources
+                else ""
+            )
             for param in param_names
         ],
         "initial_lines": [
@@ -142,7 +161,7 @@ def _shared(model: ir.Model, target: Target) -> dict[str, list[str]]:
             for spec in species_names
         ],
         "idx_param_lines": _idx_param_lines(model),
-        "constraint_lines": _constraint_lines(model, alg),
+        "constraint_lines": _constraint_lines(constraint_sources, alg),
         "unperturbed_statements": unperturbed_statements,
         "has_unperturbed": bool(unperturbed_statements),
         "conditions": conditions,

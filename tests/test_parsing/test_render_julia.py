@@ -45,7 +45,7 @@ def _diffeq_lines(text: str) -> dict[str, str]:
 def _assigned_values(text: str, *, array: str, kind: str) -> dict[str, float]:
     values = {}
     for line in text.splitlines():
-        match = re.match(rf"\s*{array}\[{kind}\.({_NAME})\] = (\S+)$", line)
+        match = re.match(rf"\s*{array}\[{kind}\.({_NAME})\] = (\S+)(?:\s*#.*)?$", line)
         if match:
             values[match.group(1)] = float(match.group(2))
     return values
@@ -298,3 +298,30 @@ class TestTransientConditionsMatchEngine:
         high_init = matcher_text.index('if condition == "high_init"', loop)
         assert copy_p < copy_u0 < prologue < statements < relax < guard < base_p < base_u0 < loop
         assert loop < fork_p < fork_u0 < high_kf < high_init
+
+
+class TestJuliaConstrainedParamDefaults:
+    TEXT = "A <--> B | kf=2.5, kr=3\nC <--> D | 1\n"
+
+    @pytest.fixture
+    def rendered(self, tmp_path, build_model, lang):
+        dest = tmp_path / "model_jl"
+        render_model(build_model(self.TEXT), dest, lang=lang)
+        return dest
+
+    def test_param_values_use_source_value(self, rendered):
+        params = _param_lines(_read(rendered, "ode.jl"))
+        assert params["kf1"] == 2.5
+        assert params["kr1"] == 3.0
+        assert params["kf2"] == 2.5
+        assert params["kr2"] == 3.0
+
+    def test_constraint_comment_present(self, rendered):
+        text = _read(rendered, "ode.jl")
+        assert "p[C.kf2] = 2.5  # constrained by kf1" in text
+        assert "p[C.kr2] = 3.0  # constrained by kr1" in text
+
+    def test_search_param_constraints_unchanged(self, rendered):
+        text = _read(rendered, "search_param.jl")
+        assert "p[C.kf2] = p[C.kf1]" in text
+        assert "p[C.kr2] = p[C.kr1]" in text
