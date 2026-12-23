@@ -112,8 +112,9 @@ def _compiled_rhs(
 def _as_float_vector(values) -> Optional[np.ndarray]:
     """A new writable, contiguous float64 vector (what the compiled integrator accepts)."""
     try:
+        if np.iscomplexobj(values):
+            return None
         array = np.array(values, dtype=np.float64)
-    except (TypeError, ValueError):
         return None
     return array if array.ndim == 1 else None
 
