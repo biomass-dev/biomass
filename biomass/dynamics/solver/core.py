@@ -27,7 +27,7 @@ def solve_ode(
     Solve a system of ordinary differential equations.
 
     With ``jit=True`` and ``method`` "LSODA" or "BDF", ``diffeq`` is compiled with numba and
-    integrated by a numba port of scipy's BDF method, so no Python code runs during the
+    integrated by a numba port of that method, so no Python code runs during the
     integration. If ``diffeq`` cannot be compiled, or ``options`` has keys other than
     "rtol", "atol", "max_step" and "first_step", ``scipy.integrate.solve_ivp()`` is used.
 
@@ -48,7 +48,7 @@ def solve_ode(
     options : dict, optional
         Options passed to a chosen solver.
     jit : bool (default: :obj:`True`)
-        Whether to use the numba-compiled BDF integrator when possible.
+        Whether to use the numba-compiled integrators when possible.
         Set to :obj:`False` to always use ``scipy.integrate.solve_ivp()``.
 
     Returns
@@ -64,10 +64,10 @@ def solve_ode(
         options = {}
     options.setdefault("rtol", 1e-8)
     options.setdefault("atol", 1e-8)
-    if jit and method in ("LSODA", "BDF"):
+    if jit and isinstance(method, str) and method in ("LSODA", "BDF"):
         from .numba_backend import solve_ode as _solve_ode_jit
 
-        sol = _solve_ode_jit(diffeq, y0, t, f_params, options)
+        sol = _solve_ode_jit(diffeq, y0, t, f_params, method, options)
         if sol is not NotImplemented:
             return sol
     try:
@@ -102,7 +102,8 @@ def get_steady_state(
     Simulate a model from given initial conditions until it reaches steady state.
 
     With ``jit=True``, ``diffeq`` is compiled with numba and integrated by a numba port of
-    scipy's BDF method, whatever ``integrator`` is. If ``diffeq`` cannot be compiled, or
+    LSODA if ``integrator`` is "lsoda", or of scipy's BDF method for "vode" and "zvode".
+    If ``diffeq`` cannot be compiled, or
     ``integrator_options`` has keys other than "rtol", "atol", "max_step", "first_step",
     "method", "with_jacobian" and "nsteps", ``scipy.integrate.ode`` is used.
 
@@ -125,7 +126,7 @@ def get_steady_state(
     maximum_wait_time : int or float (default: 60.0 = 1 min.)
         The longest time a user can wait for the system to reach the steady state.
     jit : bool (default: :obj:`True`)
-        Whether to use the numba-compiled BDF integrator when possible.
+        Whether to use the numba-compiled integrators when possible.
         Set to :obj:`False` to always use ``scipy.integrate.ode``.
 
     Returns
@@ -152,7 +153,7 @@ def get_steady_state(
         from .numba_backend import get_steady_state as _get_steady_state_jit
 
         steady_state = _get_steady_state_jit(
-            diffeq, y0, f_params, integrator_options, dt, allclose_kws, maximum_wait_time
+            diffeq, y0, f_params, integrator, integrator_options, dt, allclose_kws, maximum_wait_time
         )
         if steady_state is not NotImplemented:
             return steady_state

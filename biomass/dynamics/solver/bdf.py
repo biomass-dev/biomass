@@ -6,39 +6,27 @@ quasi-constant step size, NDF modification) and of the dense finite-difference
 Jacobian of ``scipy.integrate._ivp.common.num_jac``, so that the whole integration
 loop runs as compiled code instead of one Python call per step.
 
-The right-hand side must be a numba function compiled with :data:`RHS_SIGNATURE`,
+The right-hand side must be a numba function compiled with :data:`~.common.RHS_SIGNATURE`,
 i.e. ``rhs(t, y, p) -> dydt`` with ``float64`` scalars and contiguous ``float64`` arrays.
 It is passed to the integrators as a first-class function, so they are compiled once,
 cached on disk, and reused for every model.
 """
 
-import time
-
 import numpy as np
-from numba import njit, objmode, types
+from numba import njit, types
 
-__all__ = ["JIT_OPTIONS", "RHS_SIGNATURE", "bdf_solve_ivp", "bdf_steady_state"]
+from .common import (
+    EPS,
+    JIT_OPTIONS,
+    JIT_OPTIONS_WITH_GIL,
+    RHS_TYPE,
+    STEP_SIZE_TOO_SMALL,
+    SUCCESS,
+    TIMEOUT,
+    now,
+)
 
-# Options for every numba function of the solver. ``fastmath`` is deliberately off: the
-# integrator relies on NaN/Inf semantics (``np.isfinite`` checks in the Newton iteration,
-# ``inf`` sentinels) to reject steps and report failures, which ``nnan``/``ninf`` would remove.
-JIT_OPTIONS = {"cache": True, "nogil": True}
-
-RHS_SIGNATURE = types.float64[::1](types.float64, types.float64[::1], types.float64[::1])
-_RHS = types.FunctionType(RHS_SIGNATURE)
-
-# Status codes returned by the integrators.
-SUCCESS = 0
-STEP_SIZE_TOO_SMALL = -1
-TIMEOUT = -2
-
-MESSAGES = {
-    SUCCESS: "The solver successfully reached the end of the integration interval.",
-    STEP_SIZE_TOO_SMALL: "Required step size is less than spacing between numbers.",
-    TIMEOUT: "The maximum waiting time was exceeded before reaching a steady state.",
-}
-
-EPS = np.finfo(np.float64).eps
+__all__ = ["bdf_solve_ivp", "bdf_steady_state"]
 
 MAX_ORDER = 5
 NEWTON_MAXITER = 4
@@ -59,16 +47,6 @@ _ERROR_CONST = _KAPPA * _GAMMA + 1 / np.arange(1, MAX_ORDER + 2)
 
 # Indices of the evaluation counters.
 _NFEV, _NJEV, _NLU = 0, 1, 2
-
-# Reading the wall clock needs the GIL (object mode), so code that does it keeps the GIL.
-_JIT_OPTIONS_WITH_GIL = {**JIT_OPTIONS, "nogil": False}
-
-
-@njit(**_JIT_OPTIONS_WITH_GIL)
-def _now():
-    with objmode(t="float64"):
-        t = time.perf_counter()
-    return t
 
 
 @njit(**JIT_OPTIONS)
@@ -557,7 +535,7 @@ def _initialize(rhs, p, t0, y0, t_bound, direction, max_step, first_step, rtol, 
 
 @njit(
     types.Tuple((types.int64, types.float64[:, ::1], types.int64[::1]))(
-        _RHS,
+        RHS_TYPE,
         types.float64[::1],
         types.float64[::1],
         types.float64[::1],
@@ -646,7 +624,7 @@ def bdf_solve_ivp(rhs, y0, p, t_eval, rtol, atol, max_step, first_step):
 
 @njit(
     types.Tuple((types.int64, types.float64[::1], types.int64[::1]))(
-        _RHS,
+        RHS_TYPE,
         types.float64[::1],
         types.float64[::1],
         types.float64,
@@ -658,7 +636,7 @@ def bdf_solve_ivp(rhs, y0, p, t_eval, rtol, atol, max_step, first_step):
         types.float64,
         types.float64,
     ),
-    **_JIT_OPTIONS_WITH_GIL,
+    **JIT_OPTIONS_WITH_GIL,
 )
 def bdf_steady_state(
     rhs, y0, p, dt, rtol, atol, max_step, first_step, ss_rtol, ss_atol, maximum_wait_time
@@ -679,7 +657,7 @@ def bdf_steady_state(
     """
     n = y0.size
     counters = np.zeros(3, dtype=np.int64)
-    start = _now()
+    start = now()
     t0 = 0.0
     t_bound = np.inf
     direction = 1.0
@@ -725,7 +703,7 @@ def bdf_steady_state(
         )
         if not success:
             return STEP_SIZE_TOO_SMALL, y_prev, counters
-        if _now() - start > maximum_wait_time:
+        if now() - start > maximum_wait_time:
             return TIMEOUT, y_prev, counters
         h = h_abs * direction
         while t_check <= t:

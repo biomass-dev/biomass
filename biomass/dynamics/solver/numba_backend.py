@@ -3,8 +3,10 @@ numba fast path of :func:`~biomass.dynamics.solver.solve_ode` and
 :func:`~biomass.dynamics.solver.get_steady_state`.
 
 The model's ``diffeq`` is translated into a numba function (:mod:`.translate`) and integrated
-by a compiled BDF integrator (:mod:`.bdf`). Each function here returns ``NotImplemented``
-whenever the fast path does not apply, and the caller then runs the original scipy code.
+by a compiled port of the integrator scipy would use: LSODA (:mod:`.lsoda`) or BDF
+(:mod:`.bdf`). Each integrator is imported, and therefore compiled, only when it is first
+used. Each function here returns ``NotImplemented`` whenever the fast path does not apply,
+and the caller then runs the original scipy code.
 """
 
 import inspect
@@ -17,7 +19,7 @@ from typing import Optional
 import numpy as np
 from scipy.integrate._ivp.ivp import OdeResult
 
-from .bdf import EPS, MESSAGES, SUCCESS, bdf_solve_ivp, bdf_steady_state
+from .common import EPS, MESSAGES, SUCCESS
 from .translate import TranslatedRHS, TranslationError, translate_diffeq
 
 __all__ = ["solve_ode", "get_steady_state"]
@@ -25,8 +27,11 @@ __all__ = ["solve_ode", "get_steady_state"]
 logger = logging.getLogger(__name__)
 
 _SOLVER_OPTIONS = frozenset({"rtol", "atol", "max_step", "first_step"})
-# Options of scipy's ``ode`` integrators that only tune the integrator itself.
+# Options of scipy's ``ode`` integrators that only tune the integrator itself ("nsteps" is
+# honored by LSODA).
 _IGNORED_INTEGRATOR_OPTIONS = frozenset({"method", "with_jacobian", "nsteps"})
+# Default "nsteps" of scipy's "lsoda" integrator: the maximum number of steps per call.
+_LSODA_NSTEPS = 500
 
 
 class _Entry:
@@ -133,9 +138,11 @@ def _tolerances(rtol, atol, n: int) -> Optional[tuple[float, np.ndarray]]:
     return rtol, atol
 
 
-def solve_ode(diffeq: Callable, y0, t, f_params: tuple, options: dict) -> Optional[OdeResult]:
-    """BDF integration with numba; see :func:`biomass.dynamics.solver.solve_ode`."""
-    if not _SOLVER_OPTIONS.issuperset(options):
+def solve_ode(
+    diffeq: Callable, y0, t, f_params: tuple, method: str, options: dict
+) -> Optional[OdeResult]:
+    """LSODA or BDF integration with numba; see :func:`biomass.dynamics.solver.solve_ode`."""
+    if method not in ("LSODA", "BDF") or not _SOLVER_OPTIONS.issuperset(options):
         return NotImplemented
     y0 = _as_float_vector(y0)
     x = _as_float_vector(f_params)
@@ -161,7 +168,11 @@ def solve_ode(diffeq: Callable, y0, t, f_params: tuple, options: dict) -> Option
     if compiled is None:
         return NotImplemented
     rhs, p = compiled
-    status, y, counters = bdf_solve_ivp(rhs, y0, p, t_eval, rtol, atol, max_step, first_step)
+    if method == "LSODA":
+        from .lsoda import lsoda_solve_ivp as integrate
+    else:
+        from .bdf import bdf_solve_ivp as integrate
+    status, y, counters = integrate(rhs, y0, p, t_eval, rtol, atol, max_step, first_step)
     if status != SUCCESS:
         return None
     nfev, njev, nlu = (int(c) for c in counters)
@@ -184,13 +195,16 @@ def get_steady_state(
     diffeq: Callable,
     y0,
     f_params: tuple,
+    integrator: str,
     integrator_options: dict,
     dt: float,
     allclose_kws: dict,
     maximum_wait_time: float,
 ):
-    """BDF integration to steady state with numba; see
-    :func:`biomass.dynamics.solver.get_steady_state`."""
+    """Integration to steady state with numba: LSODA for the "lsoda" integrator, BDF for
+    "vode" and "zvode"; see :func:`biomass.dynamics.solver.get_steady_state`."""
+    if integrator not in ("lsoda", "vode", "zvode"):
+        return NotImplemented
     if not (_SOLVER_OPTIONS | _IGNORED_INTEGRATOR_OPTIONS).issuperset(integrator_options):
         return NotImplemented
     if not {"rtol", "atol", "equal_nan"}.issuperset(allclose_kws) or allclose_kws.get(
@@ -218,6 +232,18 @@ def get_steady_state(
     ):
         return NotImplemented
     rtol, atol = tolerances
+    if integrator == "lsoda":
+        # LSODA rejects negative values (scipy then reports a failed integration).
+        nsteps = integrator_options.get("nsteps", _LSODA_NSTEPS)
+        if (
+            max_step < 0
+            or first_step < 0
+            or isinstance(nsteps, bool)
+            or not isinstance(nsteps, (int, np.integer))
+            or nsteps < 0
+        ):
+            return NotImplemented
+        nsteps = int(nsteps) or _LSODA_NSTEPS
     if max_step <= 0:
         max_step = np.inf
 
@@ -225,19 +251,39 @@ def get_steady_state(
     if compiled is None:
         return NotImplemented
     rhs, p = compiled
-    status, y, _ = bdf_steady_state(
-        rhs,
-        y0,
-        p,
-        dt,
-        rtol,
-        atol,
-        max_step,
-        first_step,
-        ss_rtol,
-        ss_atol,
-        maximum_wait_time,
-    )
+    if integrator == "lsoda":
+        from .lsoda import lsoda_steady_state
+
+        status, y, _ = lsoda_steady_state(
+            rhs,
+            y0,
+            p,
+            dt,
+            rtol,
+            atol,
+            max_step,
+            first_step,
+            nsteps,
+            ss_rtol,
+            ss_atol,
+            maximum_wait_time,
+        )
+    else:
+        from .bdf import bdf_steady_state
+
+        status, y, _ = bdf_steady_state(
+            rhs,
+            y0,
+            p,
+            dt,
+            rtol,
+            atol,
+            max_step,
+            first_step,
+            ss_rtol,
+            ss_atol,
+            maximum_wait_time,
+        )
     if status != SUCCESS:
         return []
     steady_state = y.tolist()
