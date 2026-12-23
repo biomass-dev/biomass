@@ -312,6 +312,22 @@ class TestParameterConstraints:
         with pytest.raises(ValueError, match="user-defined"):
             build_model("A <--> B\n@rxn C --> D: p[k1] * u[C] | 1")
 
+    def test_self_constraint_source_raises(self, build_model):
+        with pytest.raises(ValueError, match="cannot be its own parameter constraint source"):
+            build_model("A <--> B | 1")
+
+    def test_chained_constraints_backward_reference_raises(self, build_model):
+        with pytest.raises(ValueError, match="cannot be chained"):
+            build_model("A <--> B\nC <--> D | 1\nE <--> F | 2")
+
+    def test_chained_constraints_forward_reference_raises(self, build_model):
+        with pytest.raises(ValueError, match="cannot be chained"):
+            build_model("A <--> B | 2\nC <--> D | 3\nE <--> F")
+
+    def test_constraint_to_unconstrained_line_accepted(self, build_model):
+        model = build_model("A <--> B | kf=1, kr=2\nC <--> D | 1")
+        assert model.parameters["kf2"].constraint_reaction_id == 1
+
 
 class TestDifferentialEquations:
     def test_fixed_species_held_constant(self, build_model):

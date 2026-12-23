@@ -231,7 +231,10 @@ In the case above, we are assuming that the transcription rate of both ``M1`` an
 
 The reactions are indexed by the line they are defined in. Line numbers are 1-based and count every line of the file (including blank lines and comments), so a comment inserted above a reaction shifts the numbers below it.
 
-The new ``parse`` engine does not support constraining a :ref:`user-defined reaction<user-defined-reactions>`'s parameters with this syntax; directly reference the parameters inside the rate law instead.
+The ``parse`` engine introduces some changes to the constraint reference syntax:
+
+- Doesn't support constraining a :ref:`user-defined reaction<user-defined-reactions>`'s parameters with this syntax; directly reference the parameters inside the rate law instead.
+- Raises an error on self-references (e.g., ``|1|`` on line 1) or chained references (e.g., ``|1|`` on line 2, and ``|2|`` on line 3). For the latter case, you should reference the original line directly instead.
 
 Initial condition section
 ^^^^^^^^^^^^^^^^^^^^^^^^^

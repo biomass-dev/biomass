@@ -149,6 +149,22 @@ def _resolve_constraints(program: syntax.Program, model: ir.Model) -> None:
         for param_name in model.reactions[rxn_id - 1].parameters:
             model.parameters[param_name].constraint_reaction_id = target_id
 
+    constrained_lines = {
+        rxn.line for rxn in program.reactions if rxn.param_constrain_line is not None
+    }
+    for rxn in program.reactions:
+        ref_line = rxn.param_constrain_line
+        if ref_line is not None and ref_line in constrained_lines:
+            if ref_line == rxn.line:
+                raise ValueError(
+                    f"Line {rxn.line}: reaction cannot be its own parameter constraint source."
+                )
+            raise ValueError(
+                f"Line {rxn.line}: parameter constraints cannot be chained; "
+                f"line {ref_line} is already constrained. Reference the root "
+                f"reaction line directly instead."
+            )
+
 
 def _add_initial_conditions(program: syntax.Program, model: ir.Model) -> None:
     processed_init_conds = set()
