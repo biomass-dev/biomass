@@ -330,6 +330,7 @@ class Observable:
 @dataclass
 class SimulationSpec:
     tspan: tuple[int, int] = (0, 100)
+    unperturbed: list[tuple[SpeciesRef | ParamRef, Expr]] | None = None
     conditions: dict[str, list[tuple[SpeciesRef | ParamRef, Expr]]] = field(default_factory=dict)
 
 

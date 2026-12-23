@@ -231,7 +231,10 @@ In the case above, we are assuming that the transcription rate of both ``M1`` an
 
 The reactions are indexed by the line they are defined in. Line numbers are 1-based and count every line of the file (including blank lines and comments), so a comment inserted above a reaction shifts the numbers below it.
 
-The new ``parse`` engine does not support constraining a :ref:`user-defined reaction<user-defined-reactions>`'s parameters with this syntax; directly reference the parameters inside the rate law instead.
+The ``parse`` engine introduces some changes to the constraint reference syntax:
+
+- Doesn't support constraining a :ref:`user-defined reaction<user-defined-reactions>`'s parameters with this syntax; directly reference the parameters inside the rate law instead.
+- Raises an error on self-references (e.g., ``|1|`` on line 1) or chained references (e.g., ``|1|`` on line 2, and ``|2|`` on line 3). For the latter case, you should reference the original line directly instead.
 
 Initial condition section
 ^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -274,11 +277,23 @@ Defines a named observable as an expression over the species (``u[...]``) and pa
    @sim condition EGF: p[Ligand] = 1
    @sim condition HRG: p[Ligand] = 2; init[A] = 1.5
 
-- ``@sim tspan: [t0, t1]`` sets the simulation time span. The values must be integers; floats will be coverted to integers internally.
-- ``@sim unperturbed: ...`` defines the baseline (unperturbed) condition (used for :ref:`sensitivity analysis<sensitivity-analysis>`).
-- ``@sim condition <name>: ...`` defines a named perturbation condition. Each condition is a list of assignments separated by ``;``; an assignment sets an initial condition (``init[A] = ...``) or a parameter (``p[kf] = ...``) to a value or expression.
+.. rubric:: Simulation time span: ``@sim tspan: [t_start, t_end]``
 
-See :ref:`expression-syntax<expression-syntax>` for the supported syntax of expressions for the right-hand side of assignments. The left-hand side must be either ``init[species]`` or ``p[parameter]``.
+Sets the simulation time span. The values must be integers; floats will be converted to integers internally.
+
+.. rubric:: Unperturbed baseline: ``@sim unperturbed: ...``
+
+Defines the untreated baseline used as the starting point for steady-state relaxation (see :ref:`sensitivity analysis<sensitivity-analysis>`). Its assignments use the same syntax as conditions, but they are applied **once** before the conditions-specific assignments: the model is first relaxed to steady state from this baseline, and every named condition then perturbs from that relaxed state.
+
+.. rubric:: Named conditions: ``@sim condition <name>: ...``
+
+Defines a named perturbation condition. Each condition is a list of assignments separated by ``;``; an assignment sets an initial condition (``init[A] = ...``) or a parameter (``p[kf] = ...``) to a value or expression. Assignments within one condition are applied in order, to a fresh copy of the relaxed baseline state.
+
+.. rubric:: Assignment syntax
+
+The left-hand side must be ``init[species]`` to assign an initial concentration, or ``p[parameter]`` to assign a parameter. The right-hand side is a general expression in which species are referenced as ``u[species]`` and parameters as ``p[parameter]``. For example, ``init[A] = 2 * u[B]`` sets the initial concentration of ``A`` to twice ``B``'s initial concentration. Both are read once, before the simulation; the assignment is not a dynamic constraint that holds throughout the simulation. See :ref:`expression-syntax<expression-syntax>` for the supported syntax of expressions.
+
+An assignment **may not reference its own target** (e.g., ``p[kf] = 2 * p[kf]`` or ``init[A] = u[A] + 1``) and assignments within one condition **must not be cyclic** (e.g., ``p[kf1] = p[kf2]; p[kf2] = p[kf1]``); such assignments are rejected with an error naming the offending references (**parse engine only**). References across different conditions are unrestricted, since each condition is applied to a fresh copy of the relaxed baseline state.
 
 .. _@add:
 

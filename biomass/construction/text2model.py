@@ -514,7 +514,7 @@ class Text2Model(ReactionRules):
                             p=re.findall(r"p\[(.*?)\]", self.sim_unperturbed),
                             init=re.findall(r"init\[(.*?)\]", self.sim_unperturbed),
                         )
-                elif "for i, condition in enumerate(self.conditions):" in line:
+                elif line.startswith(f"{3 * self.indentation}y0 = y0_base.copy()"):
                     for i, condition in enumerate(self.sim_conditions):
                         # Use ';' for adding description of each condition
                         if i == 0:
@@ -636,24 +636,25 @@ class Text2Model(ReactionRules):
                         p=re.findall(r"p\[(.*?)\]", self.sim_unperturbed),
                         init=re.findall(r"init\[(.*?)\]", self.sim_unperturbed),
                     )
-            elif "for (i, condition) in enumerate(conditions)" in line:
+            elif line.startswith(f"{2 * self.indentation}local u0 = copy(u0_base)"):
+
                 for i, condition in enumerate(self.sim_conditions):
                     # Use ';' for adding description of each condition
                     if i == 0:
                         lines[line_num + 1] = (
-                            3 * self.indentation
+                            2 * self.indentation
                             + f'if condition == "{condition[0].strip()}"\n'
-                            + 4 * self.indentation
-                            + f"\n{4 * self.indentation}".join(
+                            + 3 * self.indentation
+                            + f"\n{3 * self.indentation}".join(
                                 c.strip() for c in condition[1].split(sep=";")
                             )
                         )
                     else:
                         lines[line_num + 1] += (
-                            f"\n{3 * self.indentation}"
+                            f"\n{2 * self.indentation}"
                             + f'elseif condition == "{condition[0].strip()}"\n'
-                            + 4 * self.indentation
-                            + f"\n{4 * self.indentation}".join(
+                            + 3 * self.indentation
+                            + f"\n{3 * self.indentation}".join(
                                 c.strip() for c in condition[1].split(sep=";")
                             )
                         )
@@ -664,7 +665,7 @@ class Text2Model(ReactionRules):
                         p=re.findall(r"p\[(.*?)\]", condition[1]),
                         init=re.findall(r"init\[(.*?)\]", condition[1]),
                     )
-                lines[line_num + 1] += f"\n{3 * self.indentation}end\n"
+                lines[line_num + 1] += f"\n{2 * self.indentation}end\n"
             elif "if sol === nothing" in line:
                 lines[line_num + 4] = ""  # initialization (default: # line_num + 4)
                 for desc in self.obs_desc:

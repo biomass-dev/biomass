@@ -149,6 +149,22 @@ def _resolve_constraints(program: syntax.Program, model: ir.Model) -> None:
         for param_name in model.reactions[rxn_id - 1].parameters:
             model.parameters[param_name].constraint_reaction_id = target_id
 
+    constrained_lines = {
+        rxn.line for rxn in program.reactions if rxn.param_constrain_line is not None
+    }
+    for rxn in program.reactions:
+        ref_line = rxn.param_constrain_line
+        if ref_line is not None and ref_line in constrained_lines:
+            if ref_line == rxn.line:
+                raise ValueError(
+                    f"Line {rxn.line}: reaction cannot be its own parameter constraint source."
+                )
+            raise ValueError(
+                f"Line {rxn.line}: parameter constraints cannot be chained; "
+                f"line {ref_line} is already constrained. Reference the root "
+                f"reaction line directly instead."
+            )
+
 
 def _add_initial_conditions(program: syntax.Program, model: ir.Model) -> None:
     processed_init_conds = set()
@@ -172,6 +188,74 @@ def _add_observables(program: syntax.Program, model: ir.Model) -> None:
 
         expr = ir.expr_from_ast(obs.ast_expression)
         model.observables[obs.name] = ir.Observable(name=obs.name, expression=expr)
+
+
+def _target_label(ref: ir.SpeciesRef | ir.ParamRef) -> str:
+    """Return a string label for a target reference, used in cycle error messages."""
+    if isinstance(ref, ir.SpeciesRef):
+        return f"u[{ref.name}]"
+    elif isinstance(ref, ir.ParamRef):
+        return f"p[{ref.name}]"
+    else:
+        raise TypeError(f"Unexpected reference type: {type(ref)}")
+
+
+def _check_condition_cycles(
+    config: syntax.ConditionConfig,
+    assignments: list[tuple[ir.SpeciesRef | ir.ParamRef, ir.Expr]],
+) -> None:
+    """Check for cyclic references in a condition's assignments.
+
+    Raises a ValueError if any assignment references itself or if there is a
+    cycle of assignments that reference each other.
+    """
+    # (kind, name) -> index of the assignment in the list
+    assigned_at: dict[tuple[str, str], int] = {}
+    for idx, (ref, _) in enumerate(assignments):
+        kind = "species" if isinstance(ref, ir.SpeciesRef) else "parameter"
+        assigned_at[(kind, ref.name)] = idx
+
+    # dependencies: index -> set of indices of assignments it reads from
+    deps = {idx: set() for idx in range(len(assignments))}
+    for idx, (_, expr) in enumerate(assignments):
+        refs = ir.collect_refs(expr)
+        for kind, names in (("parameter", refs["parameters"]), ("species", refs["species"])):
+            for name in names:
+                dep_idx = assigned_at.get((kind, name))
+                if dep_idx is not None:
+                    deps[idx].add(dep_idx)
+
+    UNVISITED, VISITING, DONE = 0, 1, 2
+    state = [UNVISITED] * len(assignments)
+    path = []
+
+    def visit(node: int) -> None:
+        if state[node] == DONE:
+            return
+        if state[node] == VISITING:
+            cycle_path = path[path.index(node) :] + [node]
+
+            if len(cycle_path) == 2:
+                raise ValueError(
+                    f"{_target_label(assignments[node][0])} references itself in "
+                    f"simulation configuration {config.name} at line {config.line}"
+                )
+            else:
+                labels = " -> ".join(_target_label(assignments[n][0]) for n in cycle_path)
+                raise ValueError(
+                    f"Cyclic reference in simulation configuration {config.name} "
+                    f"at line {config.line}: {labels}"
+                )
+
+        state[node] = VISITING
+        path.append(node)
+        for dep in deps[node]:
+            visit(dep)
+        path.pop()
+        state[node] = DONE
+
+    for idx in range(len(assignments)):
+        visit(idx)
 
 
 def _condition_group(
@@ -202,6 +286,9 @@ def _condition_group(
 
         processed_refs.add(ref_id)
 
+    # check for cyclic references in the assignments within this condition
+    _check_condition_cycles(config, condition_config)
+
     return condition_config
 
 
@@ -224,7 +311,11 @@ def _add_sim_configs(program: syntax.Program, model: ir.Model) -> None:
                     f"Duplicate simulation configuration for {sim.name} at line {sim.line}"
                 )
 
-            model.simulation.conditions[sim.name] = _condition_group(sim, model)
+            group = _condition_group(sim, model)
+            if sim.name == "unperturbed":
+                model.simulation.unperturbed = group
+            else:
+                model.simulation.conditions[sim.name] = group
             processed_sim_configs.add(sim.name)
 
 

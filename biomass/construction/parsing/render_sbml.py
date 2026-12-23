@@ -5,6 +5,7 @@ import libsbml
 
 from . import ir
 from .expr_algebra import fold
+from .render import constraint_source_params
 
 _OPS = {
     "+": libsbml.AST_PLUS,
@@ -247,11 +248,12 @@ def emit_sbml(model: ir.Model, model_id: str = "model", condition: str | None = 
         s.setBoundaryCondition(sp.fixed)
         s.setConstant(sp.fixed)
 
+    constraint_sources = constraint_source_params(model)
     for p in model.parameters.values():
         q = m.createParameter()
         q.setId(sids.get("param", p.name))
         q.setName(p.name)
-        q.setValue(float(p.value))
+        q.setValue(float(model.parameters[constraint_sources.get(p.name, p.name)].value))
         q.setConstant(True)
 
     for rxn in model.reactions:

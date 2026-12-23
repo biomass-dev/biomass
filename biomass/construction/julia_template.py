@@ -157,10 +157,18 @@ end
 
 
 function simulate!(p::Vector{Float64}, u0::Vector{Float64})::Union{Bool,Nothing}
+    p = copy(p)
+    u0 = copy(u0)
+
     # unperturbed steady state
+
+    p_base = copy(p)
+    u0_base = copy(u0)
 
     # add ligand
     for (i, condition) in enumerate(conditions)
+        local p = copy(p_base)
+        local u0 = copy(u0_base)
 
         sol = solveode(diffeq!, u0, t, p)
         if sol === nothing

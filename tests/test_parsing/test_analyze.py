@@ -163,7 +163,27 @@ class TestSimulationConfigs:
 
     def test_unperturbed_condition(self, build_model):
         model = build_model("A <--> B\n@sim unperturbed: p[Ligand]=1")
-        assert "unperturbed" in model.simulation.conditions
+        unperturbed = model.simulation.unperturbed
+        assert len(unperturbed) == 1
+        assert unperturbed[0][0].name == "Ligand"
+        assert unperturbed[0][1].value == 1.0
+        assert "unperturbed" not in model.simulation.conditions
+
+    def test_duplicate_unperturbed_condition_raises(self, build_model):
+        with pytest.raises(ValueError, match="Duplicate simulation configuration"):
+            build_model("A <--> B\n@sim unperturbed: p[Ligand]=1\n@sim unperturbed: p[Ligand]=2")
+
+    def test_cyclic_unperturbed_condition_raises(self, build_model):
+        with pytest.raises(ValueError, match="Cyclic reference"):
+            build_model("A <--> B\n@sim unperturbed: p[kf] = 2 * p[kr]; p[kr] = 3 * p[kf]")
+
+        with pytest.raises(ValueError, match="Cyclic reference"):
+            build_model("A <--> B\n@sim unperturbed: init[A] = 2 * u[B]; init[B] = 3 * u[A]")
+
+        with pytest.raises(ValueError, match="Cyclic reference"):
+            build_model(
+                "A <--> B\n@sim unperturbed: p[kf] = 2 * p[kr]; p[kr] = 3 * p[kj]; p[kj] = 4 * p[kf]"
+            )
 
     def test_duplicate_condition_raises(self, build_model):
         with pytest.raises(ValueError, match="Duplicate simulation configuration"):
@@ -190,6 +210,40 @@ class TestSimulationConfigs:
     def test_condition_with_init_in_rhs_raises(self, build_model):
         with pytest.raises(ValueError, match="Unknown subscript target 'init'"):
             build_model("@sim condition c: p[kf] = init[A]")
+
+    def test_self_referential_condition_raises(self, build_model):
+        with pytest.raises(ValueError, match="references itself"):
+            build_model("@sim condition c: p[kf] = 2 * p[kf]")
+
+        with pytest.raises(ValueError, match="references itself"):
+            build_model("@sim condition c: init[A] = u[A] + 1")
+
+    def test_cyclic_condition_raises(self, build_model):
+        with pytest.raises(ValueError, match="Cyclic reference"):
+            build_model("@sim condition c: p[kf] = 2 * p[kr]; p[kr] = 3 * p[kf]")
+
+        with pytest.raises(ValueError, match="Cyclic reference"):
+            build_model("@sim condition c: init[A] = 2 * u[B]; init[B] = 3 * u[A]")
+
+        with pytest.raises(ValueError, match="Cyclic reference"):
+            build_model(
+                "@sim condition c: p[kf] = 2 * p[kr]; p[kr] = 3 * p[kj]; p[kj] = 4 * p[kf]"
+            )
+
+    def test_acyclic_condition_within_group_does_not_raise(self, build_model):
+        model = build_model("@sim condition c: init[A] = 1; init[B] = u[A]")
+        assert "c" in model.simulation.conditions
+
+    def test_cyclic_condition_across_conditions_does_not_raise(self, build_model):
+        model = build_model(
+            "@sim condition c1: p[kf] = 2 * p[kr]\n@sim condition c2: p[kr] = 4 * p[kf]"
+        )
+        assert "c1" in model.simulation.conditions
+        assert "c2" in model.simulation.conditions
+
+    def test_cycle_detection_differentiates_between_init_and_param(self, build_model):
+        model = build_model("@sim condition c1: p[kf] = 2 * p[kr]; init[kr] = 2 * p[kf]")
+        assert "c1" in model.simulation.conditions
 
 
 class TestAdds:
@@ -257,6 +311,22 @@ class TestParameterConstraints:
     def test_user_defined_constraint_raises(self, build_model):
         with pytest.raises(ValueError, match="user-defined"):
             build_model("A <--> B\n@rxn C --> D: p[k1] * u[C] | 1")
+
+    def test_self_constraint_source_raises(self, build_model):
+        with pytest.raises(ValueError, match="cannot be its own parameter constraint source"):
+            build_model("A <--> B | 1")
+
+    def test_chained_constraints_backward_reference_raises(self, build_model):
+        with pytest.raises(ValueError, match="cannot be chained"):
+            build_model("A <--> B\nC <--> D | 1\nE <--> F | 2")
+
+    def test_chained_constraints_forward_reference_raises(self, build_model):
+        with pytest.raises(ValueError, match="cannot be chained"):
+            build_model("A <--> B | 2\nC <--> D | 3\nE <--> F")
+
+    def test_constraint_to_unconstrained_line_accepted(self, build_model):
+        model = build_model("A <--> B | kf=1, kr=2\nC <--> D | 1")
+        assert model.parameters["kf2"].constraint_reaction_id == 1
 
 
 class TestDifferentialEquations:

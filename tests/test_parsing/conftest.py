@@ -35,6 +35,15 @@ C2 translocates to C (0.9, 0.1) <--> B2 | 1
 @sim condition c1: init[A] = 1.5; p[kf1] = 2.5
 """
 
+TRANSIENT_TEXT = """\
+A <--> B | kf=1, kr=2 | B=5.0
+@obs Total: u[A] + u[B]
+@sim tspan: [0, 50]
+@sim unperturbed: init[A] = 10.0
+@sim condition high_kf: p[kf1] = 2.5
+@sim condition high_init: init[A] = 3.0
+"""
+
 SMALL_MODEL_TEXT = "A + B <--> AB | kf=2, kr=3\n"
 
 
@@ -122,6 +131,22 @@ def parser_dir(tmp_path_factory, ir_model, anchor, lang):
 @pytest.fixture(scope="module")
 def synthetic_model(build_model) -> ir.Model:
     return build_model(SYNTHETIC_TEXT)
+
+
+@pytest.fixture(scope="module")
+def transient_model(build_model) -> ir.Model:
+    return build_model(TRANSIENT_TEXT)
+
+
+@pytest.fixture(scope="module")
+def transient_matcher_dir(tmp_path_factory, lang):
+    from biomass.construction import Text2Model
+
+    tmp = tmp_path_factory.mktemp("match_transient")
+    src = tmp / f"transient_{lang}.txt"
+    src.write_text(TRANSIENT_TEXT)
+    Text2Model(str(src), lang=lang).convert()
+    return tmp / model_dirname(f"transient_{lang}", lang)
 
 
 @pytest.fixture(scope="session")

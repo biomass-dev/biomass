@@ -45,7 +45,7 @@ def _diffeq_lines(text: str) -> dict[str, str]:
 def _assigned_values(text: str, *, array: str, kind: str) -> dict[str, float]:
     values = {}
     for line in text.splitlines():
-        match = re.match(rf"\s*{array}\[{kind}\.({_NAME})\] = (\S+)$", line)
+        match = re.match(rf"\s*{array}\[{kind}\.({_NAME})\] = (\S+)(?:\s*#.*)?$", line)
         if match:
             values[match.group(1)] = float(match.group(2))
     return values
@@ -252,3 +252,76 @@ class TestJuliaSynthetic:
         assert 'if condition == "c1"' in branch
         assert "u0[V.A] = 1.5" in branch
         assert "p[C.kf1] = 2.5" in branch
+
+
+class TestTransientConditions:
+    @pytest.fixture
+    def rendered(self, tmp_path, transient_model, lang):
+        dest = tmp_path / "model_jl"
+        render_model(transient_model, dest, lang=lang)
+        return dest
+
+    def test_copy_lines_and_ordering(self, rendered):
+        text = _read(rendered, "simulation.jl")
+        copy_p = text.index("p = copy(p)")
+        copy_u0 = text.index("u0 = copy(u0)")
+        prologue = text.index("# unperturbed steady state")
+        statements = text.index("u0[V.A] = 10.0", prologue)
+        relax = text.index("get_steady_state(", prologue)
+        guard = text.index("return false", relax)
+        base_p = text.index("p_base = copy(p)", prologue)
+        base_u0 = text.index("u0_base = copy(u0)", prologue)
+        loop = text.index("for (i, condition) in enumerate(conditions)")
+        fork_p = text.index("local p = copy(p_base)", loop)
+        fork_u0 = text.index("local u0 = copy(u0_base)", loop)
+        high_kf = text.index('if condition == "high_kf"', loop)
+        high_init = text.index('if condition == "high_init"', loop)
+        assert copy_p < copy_u0 < prologue < statements < relax < guard < base_p < base_u0 < loop
+        assert loop < fork_p < fork_u0 < high_kf < high_init
+
+
+class TestTransientConditionsMatchEngine:
+    def test_copy_lines_and_ordering(self, transient_matcher_dir):
+        matcher_text = _read(transient_matcher_dir, "simulation.jl")
+        copy_p = matcher_text.index("p = copy(p)")
+        copy_u0 = matcher_text.index("u0 = copy(u0)")
+        prologue = matcher_text.index("# unperturbed steady state")
+        statements = matcher_text.index("u0[V.A] = 10.0", prologue)
+        relax = matcher_text.index("get_steady_state(", prologue)
+        guard = matcher_text.index("return false", relax)
+        base_p = matcher_text.index("p_base = copy(p)", prologue)
+        base_u0 = matcher_text.index("u0_base = copy(u0)", prologue)
+        loop = matcher_text.index("for (i, condition) in enumerate(conditions)")
+        fork_p = matcher_text.index("local p = copy(p_base)", loop)
+        fork_u0 = matcher_text.index("local u0 = copy(u0_base)", loop)
+        high_kf = matcher_text.index('if condition == "high_kf"', loop)
+        high_init = matcher_text.index('if condition == "high_init"', loop)
+        assert copy_p < copy_u0 < prologue < statements < relax < guard < base_p < base_u0 < loop
+        assert loop < fork_p < fork_u0 < high_kf < high_init
+
+
+class TestJuliaConstrainedParamDefaults:
+    TEXT = "A <--> B | kf=2.5, kr=3\nC <--> D | 1\n"
+
+    @pytest.fixture
+    def rendered(self, tmp_path, build_model, lang):
+        dest = tmp_path / "model_jl"
+        render_model(build_model(self.TEXT), dest, lang=lang)
+        return dest
+
+    def test_param_values_use_source_value(self, rendered):
+        params = _param_lines(_read(rendered, "ode.jl"))
+        assert params["kf1"] == 2.5
+        assert params["kr1"] == 3.0
+        assert params["kf2"] == 2.5
+        assert params["kr2"] == 3.0
+
+    def test_constraint_comment_present(self, rendered):
+        text = _read(rendered, "ode.jl")
+        assert "p[C.kf2] = 2.5  # constrained by kf1" in text
+        assert "p[C.kr2] = 3.0  # constrained by kr1" in text
+
+    def test_search_param_constraints_unchanged(self, rendered):
+        text = _read(rendered, "search_param.jl")
+        assert "p[C.kf2] = p[C.kf1]" in text
+        assert "p[C.kr2] = p[C.kr1]" in text
