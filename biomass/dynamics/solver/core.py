@@ -56,10 +56,12 @@ def solve_ode(
     sol : OdeResult
         Represents the solution of ODE.
     """
-    if method not in (available_methods := ["RK23", "RK45", "DOP853", "Radau", "BDF", "LSODA"]) and not (
-        inspect.isclass(method) and issubclass(method, OdeSolver)
-    ):
-        raise ValueError("`method` must be one of {} or OdeSolver class.".format(available_methods))
+    if method not in (
+        available_methods := ["RK23", "RK45", "DOP853", "Radau", "BDF", "LSODA"]
+    ) and not (inspect.isclass(method) and issubclass(method, OdeSolver)):
+        raise ValueError(
+            "`method` must be one of {} or OdeSolver class.".format(available_methods)
+        )
     if options is None:
         options = {}
     options.setdefault("rtol", 1e-8)
@@ -153,7 +155,14 @@ def get_steady_state(
         from .numba_backend import get_steady_state as _get_steady_state_jit
 
         steady_state = _get_steady_state_jit(
-            diffeq, y0, f_params, integrator, integrator_options, dt, allclose_kws, maximum_wait_time
+            diffeq,
+            y0,
+            f_params,
+            integrator,
+            integrator_options,
+            dt,
+            allclose_kws,
+            maximum_wait_time,
         )
         if steady_state is not NotImplemented:
             return steady_state
@@ -166,7 +175,10 @@ def get_steady_state(
     start = time.time()
     while sol.successful():
         sol.integrate(sol.t + dt)
-        if np.iscomplex(np.real_if_close(sol.y)).any() or (time.time() - start) > maximum_wait_time:
+        if (
+            np.iscomplex(np.real_if_close(sol.y)).any()
+            or (time.time() - start) > maximum_wait_time
+        ):
             return []
         elif np.allclose(sol.y, ys[-1], **allclose_kws):
             break

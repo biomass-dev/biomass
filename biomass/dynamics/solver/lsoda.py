@@ -1102,7 +1102,9 @@ def lsoda_solve_ivp(rhs, y0, p, t_eval, rtol, atol, max_step, first_step):
     ),
     **JIT_OPTIONS_WITH_GIL,
 )
-def lsoda_steady_state(rhs, y0, p, dt, rtol, atol, max_step, first_step, mxstep, ss_rtol, ss_atol, maximum_wait_time):
+def lsoda_steady_state(
+    rhs, y0, p, dt, rtol, atol, max_step, first_step, mxstep, ss_rtol, ss_atol, maximum_wait_time
+):
     """
     Integrate from ``t = 0`` until two states ``dt`` apart satisfy
     ``np.allclose(y(t + dt), y(t), rtol=ss_rtol, atol=ss_atol)``.

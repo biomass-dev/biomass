@@ -418,7 +418,9 @@ def _bdf_step(
                     break
                 rhs(t_new, y_predict, p, f)
                 counters[_NFEV] += 1
-                counters[_NFEV] += _num_jac(rhs, p, t_new, y_predict, f, atol, jac_factor, J, y_work, f_new)
+                counters[_NFEV] += _num_jac(
+                    rhs, p, t_new, y_predict, f, atol, jac_factor, J, y_work, f_new
+                )
                 counters[_NJEV] += 1
                 lu_valid = False
                 current_jac = True
@@ -643,7 +645,9 @@ def bdf_solve_ivp(rhs, y0, p, t_eval, rtol, atol, max_step, first_step):
     ),
     **JIT_OPTIONS_WITH_GIL,
 )
-def bdf_steady_state(rhs, y0, p, dt, rtol, atol, max_step, first_step, ss_rtol, ss_atol, maximum_wait_time):
+def bdf_steady_state(
+    rhs, y0, p, dt, rtol, atol, max_step, first_step, ss_rtol, ss_atol, maximum_wait_time
+):
     """
     Integrate from ``t = 0`` until two states ``dt`` apart satisfy
     ``np.allclose(y(t + dt), y(t), rtol=ss_rtol, atol=ss_atol)``.

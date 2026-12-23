@@ -141,7 +141,9 @@ def _tolerances(rtol, atol, n: int) -> Optional[tuple[float, np.ndarray]]:
     return rtol, atol
 
 
-def solve_ode(diffeq: Callable, y0, t, f_params: tuple, method: str, options: dict) -> Optional[OdeResult]:
+def solve_ode(
+    diffeq: Callable, y0, t, f_params: tuple, method: str, options: dict
+) -> Optional[OdeResult]:
     """LSODA or BDF integration with numba; see :func:`biomass.dynamics.solver.solve_ode`."""
     if method not in ("LSODA", "BDF") or not _SOLVER_OPTIONS.issuperset(options):
         return NotImplemented
@@ -208,13 +210,17 @@ def get_steady_state(
         return NotImplemented
     if not (_SOLVER_OPTIONS | _IGNORED_INTEGRATOR_OPTIONS).issuperset(integrator_options):
         return NotImplemented
-    if not {"rtol", "atol", "equal_nan"}.issuperset(allclose_kws) or allclose_kws.get("equal_nan", False):
+    if not {"rtol", "atol", "equal_nan"}.issuperset(allclose_kws) or allclose_kws.get(
+        "equal_nan", False
+    ):
         return NotImplemented
     y0 = _as_float_vector(y0)
     x = _as_float_vector(f_params)
     if y0 is None or x is None:
         return NotImplemented
-    tolerances = _tolerances(integrator_options.get("rtol"), integrator_options.get("atol"), y0.size)
+    tolerances = _tolerances(
+        integrator_options.get("rtol"), integrator_options.get("atol"), y0.size
+    )
     # scipy's ode integrators read 0 as "no limit" and "choose automatically".
     max_step = _real(integrator_options.get("max_step", 0.0))
     first_step = _real(integrator_options.get("first_step", 0.0))
