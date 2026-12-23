@@ -2,7 +2,8 @@ import inspect
 import math
 import sys
 import time
-from typing import Callable, List, Literal, Optional, Tuple, Union
+from collections.abc import Callable
+from typing import Literal, Optional, Union
 
 import numpy as np
 from scipy.integrate import OdeSolver, ode, solve_ivp
@@ -14,15 +15,21 @@ __all__ = ["solve_ode", "get_steady_state"]
 def solve_ode(
     diffeq: Callable,
     y0: Union[list, np.ndarray],
-    t: Union[range, List[int]],
-    f_params: Tuple[float, ...],
+    t: Union[range, list[int]],
+    f_params: tuple[float, ...],
     *,
     method: Union[str, OdeSolver] = "LSODA",
     vectorized: bool = False,
     options: Optional[dict] = None,
+    jit: bool = True,
 ) -> Optional[OdeResult]:
     """
-    Solve a system of ordinary differential equations using ``scipy.integrate.solve_ivp()``.
+    Solve a system of ordinary differential equations.
+
+    With ``jit=True`` and ``method`` "LSODA" or "BDF", ``diffeq`` is compiled with numba and
+    integrated by a numba port of that method, so no Python code runs during the
+    integration. If ``diffeq`` cannot be compiled, or ``options`` has keys other than
+    "rtol", "atol", "max_step" and "first_step", ``scipy.integrate.solve_ivp()`` is used.
 
     Parameters
     ----------
@@ -40,6 +47,9 @@ def solve_ode(
         Whether `diffeq` is implemented in a vectorized fashion.
     options : dict, optional
         Options passed to a chosen solver.
+    jit : bool (default: :obj:`True`)
+        Whether to use the numba-compiled integrators when possible.
+        Set to :obj:`False` to always use ``scipy.integrate.solve_ivp()``.
 
     Returns
     -------
@@ -56,6 +66,12 @@ def solve_ode(
         options = {}
     options.setdefault("rtol", 1e-8)
     options.setdefault("atol", 1e-8)
+    if jit and isinstance(method, str) and method in ("LSODA", "BDF"):
+        from .numba_backend import solve_ode as _solve_ode_jit
+
+        sol = _solve_ode_jit(diffeq, y0, t, f_params, method, options)
+        if sol is not NotImplemented:
+            return sol
     try:
         sol = solve_ivp(
             diffeq,
@@ -82,9 +98,18 @@ def get_steady_state(
     dt: float = 1,
     allclose_kws: Optional[dict] = None,
     maximum_wait_time: Union[int, float] = 60.0,
-) -> List[float]:
+    jit: bool = True,
+) -> list[float]:
     """
     Simulate a model from given initial conditions until it reaches steady state.
+
+    With ``jit=True``, ``diffeq`` is compiled with numba and integrated by a numba port of
+    LSODA if ``integrator`` is "lsoda", or of scipy's BDF method for "vode" and "zvode".
+    If ``diffeq`` cannot be compiled, or
+    ``integrator_options`` has keys other than "rtol", "atol", "max_step", "first_step",
+    "method", "with_jacobian" and "nsteps", ``scipy.integrate.ode`` is used. So it is for
+    "vode" and "zvode" with a "method" other than "bdf", a false "with_jacobian" or any
+    "nsteps", which the BDF port does not follow.
 
     Parameters
     ----------
@@ -104,10 +129,13 @@ def get_steady_state(
         Keyword arguments to pass to ``numpy.allclose()``.
     maximum_wait_time : int or float (default: 60.0 = 1 min.)
         The longest time a user can wait for the system to reach the steady state.
+    jit : bool (default: :obj:`True`)
+        Whether to use the numba-compiled integrators when possible.
+        Set to :obj:`False` to always use ``scipy.integrate.ode``.
 
     Returns
     -------
-    steady_state : List[float]
+    steady_state : list[float]
         Steady state concentrations of all species.
         Return an empty list if simulation failed.
     """
@@ -125,6 +153,22 @@ def get_steady_state(
         allclose_kws = {}
     allclose_kws.setdefault("rtol", 1e-3)
 
+    if jit:
+        from .numba_backend import get_steady_state as _get_steady_state_jit
+
+        steady_state = _get_steady_state_jit(
+            diffeq,
+            y0,
+            f_params,
+            integrator,
+            integrator_options,
+            dt,
+            allclose_kws,
+            maximum_wait_time,
+        )
+        if steady_state is not NotImplemented:
+            return steady_state
+
     sol = ode(lambda t, y, f_args: diffeq(t, y, *f_args))
     sol.set_integrator(integrator, **integrator_options)
     sol.set_initial_value(y0, 0)
@@ -141,7 +185,8 @@ def get_steady_state(
         elif np.allclose(sol.y, ys[-1], **allclose_kws):
             break
         else:
-            ys.append(sol.y)
+            # Copy: the "lsoda" integrator updates sol.y in place.
+            ys.append(sol.y.copy())
     steady_state = np.real(sol.y).tolist() if sol.successful() else []
     for i, val in enumerate(steady_state):
         if math.fabs(val) < sys.float_info.epsilon:
