@@ -211,10 +211,15 @@ def get_steady_state(
         return NotImplemented
     if not (_SOLVER_OPTIONS | _IGNORED_INTEGRATOR_OPTIONS).issuperset(integrator_options):
         return NotImplemented
+    if integrator in ("vode", "zvode") and (
+        integrator_options.get("method", "bdf") != "bdf"
+        or not integrator_options.get("with_jacobian", True)
+        or "nsteps" in integrator_options
+    ):
+        return NotImplemented
     if not {"rtol", "atol", "equal_nan"}.issuperset(allclose_kws) or allclose_kws.get(
         "equal_nan", False
     ):
-        return NotImplemented
     y0 = _as_float_vector(y0)
     x = _as_float_vector(f_params)
     if y0 is None or x is None:
