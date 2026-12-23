@@ -295,7 +295,11 @@ def _add_sim_configs(program: syntax.Program, model: ir.Model) -> None:
                     f"Duplicate simulation configuration for {sim.name} at line {sim.line}"
                 )
 
-            model.simulation.conditions[sim.name] = _condition_group(sim, model)
+            group = _condition_group(sim, model)
+            if sim.name == "unperturbed":
+                model.simulation.unperturbed = group
+            else:
+                model.simulation.conditions[sim.name] = group
             processed_sim_configs.add(sim.name)
 
 

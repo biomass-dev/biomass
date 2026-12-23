@@ -163,7 +163,27 @@ class TestSimulationConfigs:
 
     def test_unperturbed_condition(self, build_model):
         model = build_model("A <--> B\n@sim unperturbed: p[Ligand]=1")
-        assert "unperturbed" in model.simulation.conditions
+        unperturbed = model.simulation.unperturbed
+        assert len(unperturbed) == 1
+        assert unperturbed[0][0].name == "Ligand"
+        assert unperturbed[0][1].value == 1.0
+        assert "unperturbed" not in model.simulation.conditions
+
+    def test_duplicate_unperturbed_condition_raises(self, build_model):
+        with pytest.raises(ValueError, match="Duplicate simulation configuration"):
+            build_model("A <--> B\n@sim unperturbed: p[Ligand]=1\n@sim unperturbed: p[Ligand]=2")
+
+    def test_cyclic_unperturbed_condition_raises(self, build_model):
+        with pytest.raises(ValueError, match="Cyclic reference"):
+            build_model("A <--> B\n@sim unperturbed: p[kf] = 2 * p[kr]; p[kr] = 3 * p[kf]")
+
+        with pytest.raises(ValueError, match="Cyclic reference"):
+            build_model("A <--> B\n@sim unperturbed: init[A] = 2 * u[B]; init[B] = 3 * u[A]")
+
+        with pytest.raises(ValueError, match="Cyclic reference"):
+            build_model(
+                "A <--> B\n@sim unperturbed: p[kf] = 2 * p[kr]; p[kr] = 3 * p[kj]; p[kj] = 4 * p[kf]"
+            )
 
     def test_duplicate_condition_raises(self, build_model):
         with pytest.raises(ValueError, match="Duplicate simulation configuration"):

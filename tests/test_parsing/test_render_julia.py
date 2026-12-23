@@ -261,40 +261,40 @@ class TestTransientConditions:
         render_model(transient_model, dest, lang=lang)
         return dest
 
-    def test_snapshot_and_fork_lines(self, rendered):
+    def test_copy_lines_and_ordering(self, rendered):
         text = _read(rendered, "simulation.jl")
-        snap_p = text.index("p_base = copy(p)")
-        snap_u0 = text.index("u0_base = copy(u0)")
+        copy_p = text.index("p = copy(p)")
+        copy_u0 = text.index("u0 = copy(u0)")
+        prologue = text.index("# unperturbed steady state")
+        statements = text.index("u0[V.A] = 10.0", prologue)
+        relax = text.index("get_steady_state(", prologue)
+        guard = text.index("return false", relax)
+        base_p = text.index("p_base = copy(p)", prologue)
+        base_u0 = text.index("u0_base = copy(u0)", prologue)
         loop = text.index("for (i, condition) in enumerate(conditions)")
         fork_p = text.index("local p = copy(p_base)", loop)
         fork_u0 = text.index("local u0 = copy(u0_base)", loop)
         high_kf = text.index('if condition == "high_kf"', loop)
         high_init = text.index('if condition == "high_init"', loop)
-        # snapshots before loop, per-iteration forks inside before the first branch
-        assert snap_p < loop
-        assert snap_u0 < loop
-        assert loop < fork_p
-        assert loop < fork_u0
-        assert high_kf < high_init
-        assert fork_p < high_kf
-        assert fork_u0 < high_kf
+        assert copy_p < copy_u0 < prologue < statements < relax < guard < base_p < base_u0 < loop
+        assert loop < fork_p < fork_u0 < high_kf < high_init
 
 
 class TestTransientConditionsMatchEngine:
-    def test_snapshot_and_fork_lines(self, transient_matcher_dir):
+    def test_copy_lines_and_ordering(self, transient_matcher_dir):
         matcher_text = _read(transient_matcher_dir, "simulation.jl")
-        snap_p = matcher_text.index("p_base = copy(p)")
-        snap_u0 = matcher_text.index("u0_base = copy(u0)")
+        copy_p = matcher_text.index("p = copy(p)")
+        copy_u0 = matcher_text.index("u0 = copy(u0)")
+        prologue = matcher_text.index("# unperturbed steady state")
+        statements = matcher_text.index("u0[V.A] = 10.0", prologue)
+        relax = matcher_text.index("get_steady_state(", prologue)
+        guard = matcher_text.index("return false", relax)
+        base_p = matcher_text.index("p_base = copy(p)", prologue)
+        base_u0 = matcher_text.index("u0_base = copy(u0)", prologue)
         loop = matcher_text.index("for (i, condition) in enumerate(conditions)")
         fork_p = matcher_text.index("local p = copy(p_base)", loop)
         fork_u0 = matcher_text.index("local u0 = copy(u0_base)", loop)
         high_kf = matcher_text.index('if condition == "high_kf"', loop)
         high_init = matcher_text.index('if condition == "high_init"', loop)
-        # snapshots before loop, per-iteration forks inside before the first branch
-        assert snap_p < loop
-        assert snap_u0 < loop
-        assert loop < fork_p
-        assert loop < fork_u0
-        assert high_kf < high_init
-        assert fork_p < high_kf
-        assert fork_u0 < high_kf
+        assert copy_p < copy_u0 < prologue < statements < relax < guard < base_p < base_u0 < loop
+        assert loop < fork_p < fork_u0 < high_kf < high_init

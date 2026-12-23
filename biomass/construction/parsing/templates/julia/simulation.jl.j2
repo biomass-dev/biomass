@@ -87,6 +87,15 @@ function simulate!(p::Vector{Float64}, u0::Vector{Float64})::Union{Bool,Nothing}
     u0 = copy(u0)
 
     # unperturbed steady state
+{% if has_unperturbed %}
+{% for statement in unperturbed_statements %}
+    {{ statement }}
+{% endfor %}
+    u0 = get_steady_state(diffeq!, u0, p)
+    if isempty(u0)
+        return false
+    end
+{% endif %}
 
     p_base = copy(p)
     u0_base = copy(u0)

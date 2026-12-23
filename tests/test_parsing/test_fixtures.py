@@ -89,7 +89,7 @@ class TestFixtures:
         assert model.parameters["kr19"].constraint_reaction_id == model.line_to_reaction[18]
         assert model.parameters["kf18"].constraint_reaction_id is None
 
-        assert "unperturbed" in model.simulation.conditions
+        assert set(model.simulation.conditions) == {"EGF", "HRG"}
         assert list(model.simulation.tspan) == [0.0, 5400.0]
 
     def test_abc(self, load_fixture_model):

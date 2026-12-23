@@ -71,6 +71,13 @@ class Observable(DifferentialEquation):
         y0 = y0.copy()
 
         # unperturbed steady state
+{% if has_unperturbed %}{% for statement in unperturbed_statements %}
+        {{ statement }}
+{% endfor %}
+        y0 = get_steady_state(self.diffeq, y0, tuple(x))
+        if not y0:
+            return False
+{% endif %}
 
         x_base = x.copy()
         y0_base = y0.copy()

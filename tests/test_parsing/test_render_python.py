@@ -208,7 +208,7 @@ class TestFosModel:
         x, y0 = ode.param_values(), ode.initial_values()
         assert all(np.isfinite(problem.diffeq(0, y0, *x)))
         assert len(problem.obs_names) == 8
-        assert problem.conditions == ["unperturbed", "EGF", "HRG"]
+        assert problem.conditions == ["EGF", "HRG"]
 
     def test_constraint_lines(self, rendered):
         text = (rendered / "search_param.py").read_text()
@@ -236,6 +236,9 @@ class TestTransientConditions:
         copy_x = text.index("x = x.copy()", simulate)
         copy_y0 = text.index("y0 = y0.copy()", simulate)
         prologue = text.index("# unperturbed steady state")
+        statements = text.index("y0[V.A] = 10.0", prologue)
+        relax = text.index("get_steady_state(", prologue)
+        guard = text.index("return False", relax)
         base_x = text.index("x_base = x.copy()", prologue)
         base_y0 = text.index("y0_base = y0.copy()", prologue)
         loop = text.index("for i, condition in enumerate(self.conditions):")
@@ -244,12 +247,8 @@ class TestTransientConditions:
         fork_y0 = text.index("y0 = y0_base.copy()", loop)
         high_kf = text.index("if condition == 'high_kf':", loop)
         high_init = text.index("if condition == 'high_init':", loop)
-        assert copy_x < copy_y0 < prologue < base_x < base_y0 < loop
-        assert loop < fork_x
-        assert loop < fork_y0
-        assert fork_x < high_kf
-        assert fork_y0 < high_kf
-        assert high_kf < high_init
+        assert copy_x < copy_y0 < prologue < statements < relax < guard < base_x < base_y0 < loop
+        assert loop < fork_x < fork_y0 < high_kf < high_init
 
     def test_condition_assignments_do_not_leak(self, rendered, import_rendered, monkeypatch):
         ode = import_rendered(rendered, "ode")
@@ -273,7 +272,7 @@ class TestTransientConditions:
         high_kf = seen[c1]
         assert high_kf[0][kf1] == 2.5
         assert high_kf[0][kr1] == 2.0
-        assert high_kf[1][A] == 0.0
+        assert high_kf[1][A] == 10.0
         assert high_kf[1][B] == 5.0
 
         high_init = seen[c2]
@@ -324,7 +323,7 @@ class TestTransientConditionsMatchEngine:
         high_kf = seen[c1]
         assert high_kf[0][kf1] == 2.5
         assert high_kf[0][kr1] == 2.0
-        assert high_kf[1][A] == 0.0
+        assert high_kf[1][A] == 10.0
         assert high_kf[1][B] == 5.0
 
         high_init = seen[c2]

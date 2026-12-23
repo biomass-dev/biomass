@@ -280,7 +280,7 @@ Sets the simulation time span. The values must be integers; floats will be conve
 
 .. rubric:: Unperturbed baseline: ``@sim unperturbed: ...``
 
-Defines the untreated baseline used as the starting point for steady-state relaxation (see :ref:`sensitivity analysis<sensitivity-analysis>`). Its assignments use the same syntax as conditions, but they are applied **once** before the conditions-specific assignments: the model is first relaxed to steady state from this baseline, and every named condition then perturbs from that relaxed state. **(not implemented in the parse engine yet)**
+Defines the untreated baseline used as the starting point for steady-state relaxation (see :ref:`sensitivity analysis<sensitivity-analysis>`). Its assignments use the same syntax as conditions, but they are applied **once** before the conditions-specific assignments: the model is first relaxed to steady state from this baseline, and every named condition then perturbs from that relaxed state.
 
 .. rubric:: Named conditions: ``@sim condition <name>: ...``
 

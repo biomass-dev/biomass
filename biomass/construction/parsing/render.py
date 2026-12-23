@@ -117,6 +117,9 @@ def _shared(model: ir.Model, target: Target) -> dict[str, list[str]]:
         for name, values in model.simulation.conditions.items()
     ] or [{"name": "control", "statements": [target.noop]}]
 
+    unperturbed = model.simulation.unperturbed
+    unperturbed_statements = _condition_statements(unperturbed, target) if unperturbed else []
+
     return {
         "species_names": species_names,
         "param_names": param_names,
@@ -140,6 +143,8 @@ def _shared(model: ir.Model, target: Target) -> dict[str, list[str]]:
         ],
         "idx_param_lines": _idx_param_lines(model),
         "constraint_lines": _constraint_lines(model, alg),
+        "unperturbed_statements": unperturbed_statements,
+        "has_unperturbed": bool(unperturbed_statements),
         "conditions": conditions,
         "observables": [
             {"name": obs.name, "expression": print_expr(obs.expression, target.observable_algebra)}
@@ -168,6 +173,8 @@ def _python_context(model: ir.Model, target: Target) -> dict[str, dict]:
             "obs_names": list(model.observables),
             # tspan values are parsed as floats; the generated range() needs ints
             "tspan": (int(tspan[0]), int(tspan[1])),
+            "unperturbed_statements": context["unperturbed_statements"],
+            "has_unperturbed": context["has_unperturbed"],
             "conditions": context["conditions"],
             "observables": context["observables"],
         },
@@ -191,6 +198,8 @@ def _julia_context(model: ir.Model, target: Target) -> dict[str, dict]:
             # no int coercion: collect(0.0:dt:120.0) is the previous engine's default
             "t_start": tspan[0],
             "t_end": tspan[1],
+            "unperturbed_statements": context["unperturbed_statements"],
+            "has_unperturbed": context["has_unperturbed"],
             "condition_names": [cond["name"] for cond in context["conditions"]],
             "conditions": context["conditions"],
             "observables": context["observables"],

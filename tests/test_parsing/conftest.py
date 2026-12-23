@@ -39,6 +39,7 @@ TRANSIENT_TEXT = """\
 A <--> B | kf=1, kr=2 | B=5.0
 @obs Total: u[A] + u[B]
 @sim tspan: [0, 50]
+@sim unperturbed: init[A] = 10.0
 @sim condition high_kf: p[kf1] = 2.5
 @sim condition high_init: init[A] = 3.0
 """
